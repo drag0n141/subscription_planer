@@ -92,8 +92,8 @@ function whenText(n) {
   return n > 0 ? `noch ${n} Tage` : `seit ${-n} Tagen abgelaufen`;
 }
 
-function whatsappLink(c, cls) {
-  const href = whatsappUrl(c.phone);
+function whatsappLink(c, { text, cls } = {}) {
+  const href = whatsappUrl(c.phone, text);
   return href && h("a", { cls, href, target: "_blank", rel: "noopener noreferrer", "aria-label": `${c.name} in WhatsApp öffnen` }, "WhatsApp");
 }
 
@@ -374,7 +374,7 @@ function editSubscription(s) {
           "p",
           { cls: "contact" },
           c.phone && h("span", {}, c.phone),
-          whatsappLink(c),
+          whatsappLink(c, { text: s.whatsapp_text }),
           c.email && h("a", { href: `mailto:${c.email}` }, c.email)
         ),
       h(
@@ -546,7 +546,7 @@ function subscriptionRow(s, scale) {
         ? h("button", { cls: "amber", onclick: () => editPayment(s, open[open.length - 1]) }, `${euro(open.reduce((sum, p) => sum + p.amount_cents, 0))} offen`)
         : h("small", {}, "bezahlt")
     ),
-    h("div", { cls: "go" }, whatsappLink(c, "button"), h("button", { onclick: () => renew(s), "aria-label": `${titleOf(s)} verlängern` }, "Verlängern"))
+    h("div", { cls: "go" }, whatsappLink(c, { text: s.whatsapp_text, cls: "button" }), h("button", { onclick: () => renew(s), "aria-label": `${titleOf(s)} verlängern` }, "Verlängern"))
   );
 }
 
@@ -719,7 +719,14 @@ function settingsView() {
     field("Mehrere fällige Abos", h("select", { name: "mode" }, option("single", "Eine Nachricht je Abo", s.mode === "single"), option("digest", "Eine gemeinsame Nachricht", s.mode === "digest"))),
     h("label", { cls: "wide" }, "Titel", input("title", s.title)),
     h("label", { cls: "wide" }, "Text", h("textarea", { name: "body", value: s.body })),
-    h("p", { cls: "wide soft" }, "Platzhalter: ", ["name", "username", "email", "telefon", "abo", "preis", "ablauf", "tage", "wann"].map((k, i) => [i ? ", " : "", h("code", {}, `{${k}}`)]), ". {wann} ergibt zum Beispiel „läuft in 7 Tagen ab“ oder „ist seit 3 Tagen abgelaufen“."),
+    h("p", { cls: "wide soft" }, "Platzhalter: ", ["name", "vorname", "username", "email", "telefon", "abo", "preis", "ablauf", "tage", "wann"].map((k, i) => [i ? ", " : "", h("code", {}, `{${k}}`)]), ". {wann} ergibt zum Beispiel „läuft in 7 Tagen ab“ oder „ist seit 3 Tagen abgelaufen“."),
+    h(
+      "label",
+      { cls: "wide" },
+      "WhatsApp-Text an Kunden",
+      h("textarea", { name: "whatsapp", value: s.whatsapp }),
+      h("small", {}, "Steht im Chat schon bereit, wenn du bei einem Abo auf WhatsApp klickst. Die Platzhalter gelten auch hier. Leer lassen, um nur den Chat zu öffnen.")
+    ),
     h(
       "label",
       { cls: "wide" },
