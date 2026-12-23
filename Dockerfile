@@ -1,4 +1,4 @@
-FROM public.ecr.aws/docker/library/node:26-alpine
+FROM mirror.gcr.io/library/node:26-alpine
 ENV NODE_ENV=production \
     PORT=8080 \
     DB_PATH=/data/subscription-planer.sqlite
