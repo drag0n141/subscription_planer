@@ -195,8 +195,9 @@ export function createApi(db, reminders, config, now = () => new Date()) {
     const to = b.expiresOn == null ? addMonths(from, s.months) : date(b.expiresOn, "Ablaufdatum");
     if (to <= s.expires_on) throw new Invalid("Das neue Ablaufdatum muss nach dem bisherigen liegen.");
     const amount = b.priceCents == null ? s.price_cents : cents(b.priceCents);
+    const paidOn = b.paid === true ? date(b.paidOn ?? today(), "Zahlungsdatum") : null;
     db.tx(() => {
-      addPeriod(s.id, { from, to, amount, paid: b.paid === true, paidOn: today() });
+      addPeriod(s.id, { from, to, amount, paid: b.paid === true, paidOn });
       db.run("UPDATE subscriptions SET expires_on = ?, ended = 0 WHERE id = ?", to, s.id);
     });
     res.json({ expiresOn: to });

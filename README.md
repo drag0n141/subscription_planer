@@ -94,7 +94,7 @@ All settings are environment variables, see [`.env.example`](.env.example).
   username. Subscription types carry a default price and term.
 - Phone numbers open the chat in WhatsApp on phones and computers, with a message prepared from a template in the
   settings. Numbers without a country code are treated as German.
-- A renewal suggests the new date and price and is saved as paid or open. It can be undone.
+- A renewal suggests the new date, price and payment date and is saved as paid or open. It can be undone.
 - Ended subscriptions stay in the history but no longer trigger reminders.
 
 ### Payments and revenue

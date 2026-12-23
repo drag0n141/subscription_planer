@@ -105,3 +105,14 @@ test("notes are imported and added to subscriptions imported without them", asyn
   assert.deepEqual(s.subscriptions.map((x) => x.note), ["2 Geräte"]);
   assert.equal(s.customers[0].note, "");
 });
+
+test("a renewal stores the given payment date", async (t) => {
+  const { call, create, state } = await setup(t);
+  const { id } = (await create()).data;
+  const renew = (body) => call("POST", `/subscriptions/${id}/renew`, body);
+  assert.equal((await renew({ expectedExpiry: "2027-01-10", paid: true, paidOn: "" })).status, 400);
+  await renew({ expectedExpiry: "2027-01-10", paid: true, paidOn: "2026-12-05" });
+  await renew({ expectedExpiry: "2028-01-10", paid: true });
+  await renew({ expectedExpiry: "2029-01-10", paid: false, paidOn: "" });
+  assert.deepEqual((await state()).periods.slice(0, 3).map((p) => p.paid_on), [null, "2026-12-23", "2026-12-05"]);
+});
