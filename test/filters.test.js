@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { DEFAULT_FILTER, filterCustomers, filterSubscriptions, isFiltered, restoreFilter } from "../public/filters.js";
+
+const base = { username: "", email: "", phone: "", plan: "Jahresabo", planId: 1, open: false, ended: 0 };
+const items = [
+  { ...base, name: "Zoe", left: 5, price: 6000, username: "zoe1" },
+  { ...base, name: "Änne", left: -2, price: 500, plan: "Premium", planId: 2 },
+  { ...base, name: "Max", left: 20, price: 9000, open: true },
+  { ...base, name: "Ida", left: 90, price: 6000 },
+  { ...base, name: "Ole", left: -50, price: 100, ended: 1 },
+];
+const names = (f) => filterSubscriptions(items, { ...DEFAULT_FILTER, ...f }).map((i) => i.name);
+
+test("status, type, payment and text filters", () => {
+  assert.deepEqual(names({ status: "expired" }), ["Änne"]);
+  assert.deepEqual(names({ status: "week" }), ["Zoe"]);
+  assert.deepEqual(names({ status: "month" }), ["Zoe", "Max"]);
+  assert.deepEqual(names({ status: "active" }), ["Zoe", "Max", "Ida"]);
+  assert.deepEqual(names({ status: "ended" }), ["Ole"]);
+  assert.deepEqual(names({ plan: "2" }), ["Änne"]);
+  assert.deepEqual(names({ open: true }), ["Max"]);
+  assert.deepEqual(names({ text: " jahresabo ZOE1 " }), ["Zoe"]);
+  assert.equal(isFiltered(DEFAULT_FILTER), false);
+});
+
+test("sorting", () => {
+  assert.deepEqual(names({}), ["Ole", "Änne", "Zoe", "Max", "Ida"]);
+  assert.deepEqual(names({ sort: "name" }), ["Änne", "Ida", "Max", "Ole", "Zoe"]);
+  assert.deepEqual(names({ sort: "priceDown" }), ["Max", "Ida", "Zoe", "Änne", "Ole"]);
+  assert.deepEqual(names({ sort: "priceUp" }), ["Ole", "Änne", "Ida", "Zoe", "Max"]);
+});
+
+test("customers are found by username and by missing active subscriptions", () => {
+  const customers = [
+    { name: "Zoe", email: "", phone: "", note: "", usernames: ["zoe1"], active: 1 },
+    { name: "Ole", email: "", phone: "", note: "", usernames: [], active: 0 },
+  ];
+  const find = (f) => filterCustomers(customers, { text: "", idle: false, ...f }).map((c) => c.name);
+  assert.deepEqual(find({ text: "zoe1" }), ["Zoe"]);
+  assert.deepEqual(find({ idle: true }), ["Ole"]);
+  assert.deepEqual(find({}), ["Zoe", "Ole"]);
+});
+
+test("saved filters are checked before use", () => {
+  assert.deepEqual(restoreFilter({ plan: "9", status: "constructor", sort: "x", text: "alt" }, [1]), DEFAULT_FILTER);
+  assert.deepEqual(restoreFilter({ plan: "1", status: "week", sort: "name", open: true }, [1]), { text: "", plan: "1", status: "week", sort: "name", open: true });
+  assert.deepEqual(restoreFilter(null, []), DEFAULT_FILTER);
+});

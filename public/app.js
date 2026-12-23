@@ -1,4 +1,5 @@
 import { FIELDS, parseCents, parseList, toEntries } from "/import.js";
+import { DEFAULT_FILTER, SORT, STATUS, filterCustomers, filterSubscriptions, isFiltered, restoreFilter } from "/filters.js";
 import { whatsappUrl } from "/whatsapp.js";
 
 const DAY = 86_400_000;
@@ -10,7 +11,9 @@ const priceInput = (cents) => (cents / 100).toFixed(2).replace(".", ",");
 const german = (iso) => iso.split("-").reverse().join(".");
 const days = (iso) => Math.round((Date.parse(iso) - Date.parse(state.today)) / DAY);
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-const filter = { text: "", open: false };
+const FILTER_KEY = "subscription-planer-filter";
+let filter = null;
+const customerFilter = { text: "", idle: false };
 let state;
 let revenueYear = null;
 
@@ -63,8 +66,25 @@ async function attempt(fn) {
   }
 }
 
+function loadFilter() {
+  try {
+    return JSON.parse(localStorage.getItem(FILTER_KEY));
+  } catch {
+    return null;
+  }
+}
+
+function saveFilter() {
+  try {
+    localStorage.setItem(FILTER_KEY, JSON.stringify({ ...filter, text: "" }));
+  } catch {
+    return;
+  }
+}
+
 async function reload() {
   state = await api("GET", "/state");
+  filter = { ...restoreFilter(filter ?? loadFilter(), state.plans.map((p) => p.id)), text: filter?.text ?? "" };
   render();
 }
 
@@ -551,13 +571,32 @@ function subscriptionRow(s, scale) {
 }
 
 function subscriptionList() {
-  const query = filter.text.toLowerCase();
-  const matches = state.subscriptions.filter((s) => {
+  const items = state.subscriptions.map((s) => {
     const c = customerOf(s);
-    const haystack = [c.name, s.username, c.email, c.phone, planOf(s).name].join(" ").toLowerCase();
-    return haystack.includes(query) && (!filter.open || periodsOf(s).some((p) => !p.paid));
+    return {
+      subscription: s,
+      name: c.name,
+      username: s.username,
+      email: c.email,
+      phone: c.phone,
+      plan: planOf(s).name,
+      planId: s.plan_id,
+      price: s.price_cents,
+      left: days(s.expires_on),
+      ended: s.ended,
+      open: periodsOf(s).some((p) => !p.paid),
+    };
   });
-  if (!matches.length) return h("div", { cls: "empty" }, h("p", {}, "Kein Abo passt zu dieser Suche."));
+  const matches = filterSubscriptions(items, filter).map((i) => i.subscription);
+  const summary =
+    isFiltered(filter) &&
+    h(
+      "p",
+      { cls: "matches" },
+      h("span", {}, `${matches.length} von ${count(items.length, "Abo", "Abos")}`),
+      h("button", { cls: "plain", onclick: () => { filter = { ...DEFAULT_FILTER, sort: filter.sort }; saveFilter(); render(); } }, "Filter zurücksetzen")
+    );
+  if (!matches.length) return h("div", {}, summary, h("div", { cls: "empty" }, h("p", {}, "Kein Abo passt zu dieser Auswahl.")));
   const scale = Math.max(60, ...state.settings.days.map((d) => d * 2));
   const active = matches.filter((s) => !s.ended);
   const groups = [
@@ -569,20 +608,23 @@ function subscriptionList() {
   const ended = matches.filter((s) => s.ended);
   const rows = (items) => h("ul", { cls: "rows" }, items.map((s) => subscriptionRow(s, scale)));
   const marks = [0, ...new Set(state.settings.days.filter((d) => d > scale * 0.2 && d < scale * 0.8))].sort((a, b) => a - b);
+  const grouped = filter.sort === "expires";
   return h(
     "div",
     {},
+    summary,
     active.length > 0 &&
       h(
         "div",
         { cls: "runway", "aria-hidden": "true" },
         h("div", { cls: "scale" }, marks.map((d) => h("span", { style: { left: `${(d / scale) * 100}%` } }, d ? String(d) : "heute")), h("span", { style: { left: "100%" } }, `${scale} Tage`))
       ),
-    groups.map(([title, test]) => {
+    !grouped && active.length > 0 && h("div", { cls: "flat" }, rows(active)),
+    grouped && groups.map(([title, test]) => {
       const items = active.filter((s) => test(days(s.expires_on)));
       return items.length > 0 && h("section", {}, h("h2", {}, title), rows(items));
     }),
-    ended.length > 0 && h("details", {}, h("summary", {}, h("h2", { style: { display: "inline-block" } }, `Beendet (${ended.length})`)), rows(ended))
+    ended.length > 0 && h("details", { open: filter.status === "ended" }, h("summary", {}, h("h2", { style: { display: "inline-block" } }, `Beendet (${ended.length})`)), rows(ended))
   );
 }
 
@@ -603,7 +645,17 @@ function subscriptionsView() {
     ];
   }
   const list = h("div", {}, subscriptionList());
-  const update = () => list.replaceChildren(subscriptionList());
+  const update = (changes) => {
+    Object.assign(filter, changes);
+    saveFilter();
+    list.replaceChildren(subscriptionList());
+  };
+  const choices = (key, label, entries) =>
+    h(
+      "select",
+      { "aria-label": label, onchange: (e) => update({ [key]: e.target.value }) },
+      entries.map(([value, text]) => option(value, text, value === filter[key]))
+    );
   const headline = expired || soon
     ? [expired && `${expired} abgelaufen`, soon && `${soon} ${soon === 1 ? "läuft" : "laufen"} in 30 Tagen ab`].filter(Boolean).join(", ")
     : "In den nächsten 30 Tagen läuft nichts ab";
@@ -617,41 +669,68 @@ function subscriptionsView() {
     h(
       "div",
       { cls: "filters" },
-      h("input", { type: "search", placeholder: "Name, Username, E-Mail oder Abo-Art", "aria-label": "Abos durchsuchen", value: filter.text, oninput: (e) => { filter.text = e.target.value; update(); } }),
-      h("label", { cls: "check" }, h("input", { type: "checkbox", checked: filter.open, onchange: (e) => { filter.open = e.target.checked; update(); } }), "Nur offene Zahlungen")
+      h("input", { type: "search", placeholder: "Name, Username, E-Mail oder Abo-Art", "aria-label": "Abos durchsuchen", value: filter.text, oninput: (e) => update({ text: e.target.value }) }),
+      choices("status", "Laufzeit", Object.entries(STATUS)),
+      state.plans.length > 1 && choices("plan", "Abo-Art", [["", "Alle Abo-Arten"], ...state.plans.map((p) => [String(p.id), p.name])]),
+      h("label", { cls: "sort" }, "Sortieren nach", choices("sort", "Sortieren nach", Object.entries(SORT))),
+      h("label", { cls: "check" }, h("input", { type: "checkbox", checked: filter.open, onchange: (e) => update({ open: e.target.checked }) }), "Nur offene Zahlungen")
     ),
     list,
   ];
 }
 
-function customersView() {
-  return [
-    h("div", { cls: "head" }, h("h1", {}, "Kunden"), h("button", { cls: "primary", onclick: () => editCustomer(null) }, "Neuer Kunde")),
-    state.customers.length
-      ? h(
-          "div",
-          { cls: "table", style: { marginTop: "1.5rem" } },
+function customerTable() {
+  const items = state.customers.map((c) => {
+    const subs = state.subscriptions.filter((s) => s.customer_id === c.id);
+    const active = subs.filter((s) => !s.ended);
+    return { ...c, customer: c, subs: active, active: active.length, usernames: subs.map((s) => s.username) };
+  });
+  const matches = filterCustomers(items, customerFilter);
+  if (!matches.length) return h("div", { cls: "empty" }, h("p", {}, "Kein Kunde passt zu dieser Auswahl."));
+  return h(
+    "div",
+    { cls: "table", style: { marginTop: "1rem" } },
+    h(
+      "table",
+      {},
+      h("thead", {}, h("tr", {}, ["Name", "E-Mail", "Telefon", "Aktive Abos"].map((t) => h("th", {}, t)))),
+      h(
+        "tbody",
+        {},
+        matches.map(({ customer: c, subs }) =>
           h(
-            "table",
+            "tr",
             {},
-            h("thead", {}, h("tr", {}, ["Name", "E-Mail", "Telefon", "Aktive Abos"].map((t) => h("th", {}, t)))),
-            h(
-              "tbody",
-              {},
-              state.customers.map((c) =>
-                h(
-                  "tr",
-                  {},
-                  h("td", {}, h("button", { cls: "link", onclick: () => editCustomer(c) }, c.name)),
-                  h("td", {}, c.email && h("a", { href: `mailto:${c.email}` }, c.email)),
-                  h("td", {}, c.phone && [h("a", { href: `tel:${c.phone.replace(/[^\d+]/g, "")}` }, c.phone), " ", whatsappLink(c)]),
-                  h("td", {}, state.subscriptions.filter((s) => s.customer_id === c.id && !s.ended).map((s) => h("div", {}, s.username ? `${planOf(s).name} (${s.username})` : planOf(s).name)))
-                )
-              )
-            )
+            h("td", {}, h("button", { cls: "link", onclick: () => editCustomer(c) }, c.name)),
+            h("td", {}, c.email && h("a", { href: `mailto:${c.email}` }, c.email)),
+            h("td", {}, c.phone && [h("a", { href: `tel:${c.phone.replace(/[^\d+]/g, "")}` }, c.phone), " ", whatsappLink(c)]),
+            h("td", {}, subs.map((s) => h("div", {}, s.username ? `${planOf(s).name} (${s.username})` : planOf(s).name)))
           )
         )
-      : h("div", { cls: "empty" }, h("p", {}, "Kunden entstehen beim Anlegen eines Abos oder beim Import."), h("a", { href: "#import" }, "Liste importieren")),
+      )
+    )
+  );
+}
+
+function customersView() {
+  const head = h("div", { cls: "head" }, h("h1", {}, "Kunden"), h("button", { cls: "primary", onclick: () => editCustomer(null) }, "Neuer Kunde"));
+  if (!state.customers.length) {
+    return [head, h("div", { cls: "empty" }, h("p", {}, "Kunden entstehen beim Anlegen eines Abos oder beim Import."), h("a", { href: "#import" }, "Liste importieren"))];
+  }
+  const list = h("div", {}, customerTable());
+  const update = (changes) => {
+    Object.assign(customerFilter, changes);
+    list.replaceChildren(customerTable());
+  };
+  return [
+    head,
+    h(
+      "div",
+      { cls: "filters" },
+      h("input", { type: "search", placeholder: "Name, Username, E-Mail oder Telefon", "aria-label": "Kunden durchsuchen", value: customerFilter.text, oninput: (e) => update({ text: e.target.value }) }),
+      h("label", { cls: "check" }, h("input", { type: "checkbox", checked: customerFilter.idle, onchange: (e) => update({ idle: e.target.checked }) }), "Nur ohne aktives Abo")
+    ),
+    list,
   ];
 }
 

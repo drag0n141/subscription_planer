@@ -86,7 +86,10 @@ All settings are environment variables, see [`.env.example`](.env.example).
 
 ### Subscriptions and customers
 
-- Subscriptions are grouped by remaining time. Search covers name, username, email, phone and subscription type.
+- Subscriptions are grouped by remaining time and can be filtered by term, type and open payments, and sorted by expiry,
+  name or price. The choice is kept per browser.
+- Search covers name, username, email, phone and subscription type. The customer list has its own search and shows on
+  request only customers without an active subscription.
 - A customer has a name, email, phone and note, and can have several subscriptions. Each subscription has its own
   username. Subscription types carry a default price and term.
 - Phone numbers open the chat in WhatsApp on phones and computers, with a message prepared from a template in the
