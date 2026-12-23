@@ -74,6 +74,7 @@ export const DEFAULT_SETTINGS = {
   mode: "single",
   title: "{name}: {abo} {wann}",
   body: "{abo} von {name} ({username}) {wann}. Ablaufdatum: {ablauf}, Preis: {preis}",
+  whatsapp: "Hallo {vorname}, dein {abo} ({username}) {wann}. Ablaufdatum: {ablauf}. Möchtest du für {preis} verlängern?",
   appriseUrl: "",
   appriseTargets: "",
   appriseTag: "",

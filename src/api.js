@@ -1,5 +1,6 @@
 import express from "express";
 import { addMonths, isDate, localDate } from "./dates.js";
+import { DETAILS, renderText } from "./reminders.js";
 
 class Invalid extends Error {
   constructor(message, status = 400) {
@@ -70,17 +71,23 @@ export function createApi(db, reminders, config, now = () => new Date()) {
   const daysOrNull = (v) => (v == null ? null : JSON.stringify(reminderDays(v)));
 
   api.get("/state", (req, res) => {
+    const settings = db.getSettings();
+    const day = today();
     res.set("Cache-Control", "no-store").json({
       user: req.user,
       authDisabled: config.authDisabled,
-      today: today(),
+      today: day,
       customers: db.all("SELECT * FROM customers ORDER BY name COLLATE NOCASE"),
       plans: db.all("SELECT * FROM plans ORDER BY name COLLATE NOCASE"),
       subscriptions: db
-        .all("SELECT * FROM subscriptions ORDER BY expires_on, id")
-        .map((s) => ({ ...s, reminder_days: s.reminder_days ? JSON.parse(s.reminder_days) : null })),
+        .all(`${DETAILS} ORDER BY s.expires_on, s.id`)
+        .map(({ name, email, phone, plan, ...s }) => ({
+          ...s,
+          reminder_days: s.reminder_days ? JSON.parse(s.reminder_days) : null,
+          whatsapp_text: renderText(settings.whatsapp, { ...s, name, email, phone, plan }, day),
+        })),
       periods: db.all("SELECT * FROM periods ORDER BY id DESC"),
-      settings: db.getSettings(),
+      settings,
       appriseDefault: config.appriseUrl,
       messages: db.all("SELECT * FROM messages ORDER BY id DESC LIMIT 10"),
     });
@@ -229,6 +236,7 @@ export function createApi(db, reminders, config, now = () => new Date()) {
       mode: b.mode === "digest" ? "digest" : "single",
       title: text(b.title, "Titel", { required: true }),
       body: text(b.body, "Text", { required: true, max: 2000 }),
+      whatsapp: text(b.whatsapp, "WhatsApp-Text", { max: 1000 }),
       appriseUrl,
       appriseTargets: text(b.appriseTargets, "Ziele", { max: 2000 }),
       appriseTag: text(b.appriseTag, "Tag"),

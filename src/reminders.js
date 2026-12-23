@@ -9,16 +9,16 @@ export const fill = (template, values) =>
     .replace(/\{(\w+)\}/g, (match, key) => (Object.hasOwn(values, key) ? values[key] : match))
     .replace(/ ?\(\)/g, "");
 
+export const DETAILS = `
+  SELECT s.*, c.name, c.email, c.phone, p.name AS plan
+  FROM subscriptions s
+  JOIN customers c ON c.id = s.customer_id
+  JOIN plans p ON p.id = s.plan_id
+`;
+
 export function findDue(db, today) {
   const { days: defaults } = db.getSettings();
-  const rows = db.all(`
-    SELECT s.*, c.name, c.email, c.phone, p.name AS plan
-    FROM subscriptions s
-    JOIN customers c ON c.id = s.customer_id
-    JOIN plans p ON p.id = s.plan_id
-    WHERE s.ended = 0
-    ORDER BY s.expires_on, c.name
-  `);
+  const rows = db.all(`${DETAILS} WHERE s.ended = 0 ORDER BY s.expires_on, c.name`);
   const due = [];
   for (const row of rows) {
     const left = daysBetween(today, row.expires_on);
@@ -40,6 +40,7 @@ export function findDue(db, today) {
 
 const valuesOf = (s) => ({
   name: s.name,
+  vorname: s.name.split(/\s+/)[0],
   username: s.username,
   email: s.email,
   telefon: s.phone,
@@ -49,6 +50,9 @@ const valuesOf = (s) => ({
   tage: String(s.left),
   wann: whenText(s.left),
 });
+
+export const renderText = (template, subscription, today) =>
+  fill(template, valuesOf({ ...subscription, left: daysBetween(today, subscription.expires_on) }));
 
 export function createReminders(db, config, { log = console, now = () => new Date(), fetchFn = fetch } = {}) {
   let running = null;

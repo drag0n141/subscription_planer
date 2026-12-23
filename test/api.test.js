@@ -80,3 +80,17 @@ test("changes need the client header", async (t) => {
   const res = await fetch(`${base}/api/plans`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   assert.equal(res.status, 403);
 });
+
+test("each subscription carries a WhatsApp message from the template", async (t) => {
+  const { call, create, state } = await setup(t);
+  await create({ expiresOn: "2026-12-30" });
+  await create({ customer: { name: "Max" }, username: "", expiresOn: "2026-12-20" });
+  const texts = (await state()).subscriptions.map((s) => s.whatsapp_text.replace(/\u00a0/g, " "));
+  assert.deepEqual(texts, [
+    "Hallo Max, dein Jahresabo ist seit 3 Tagen abgelaufen. Ablaufdatum: 20.12.2026. Möchtest du für 60,00 € verlängern?",
+    "Hallo Erika, dein Jahresabo (erika) läuft in 7 Tagen ab. Ablaufdatum: 30.12.2026. Möchtest du für 60,00 € verlängern?",
+  ]);
+  const { settings } = await state();
+  await call("PUT", "/settings", { ...settings, whatsapp: "" });
+  assert.equal((await state()).subscriptions[0].whatsapp_text, "");
+});
