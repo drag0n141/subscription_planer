@@ -1,5 +1,6 @@
 import { FIELDS, parseCents, parseList, toEntries } from "/import.js";
 import { DEFAULT_FILTER, SORT, STATUS, filterCustomers, filterSubscriptions, isFiltered, restoreFilter } from "/filters.js";
+import { addMonths, forecast } from "/forecast.js";
 import { whatsappUrl } from "/whatsapp.js";
 
 const DAY = 86_400_000;
@@ -98,12 +99,6 @@ const customerOf = (s) => state.customers.find((c) => c.id === s.customer_id);
 const planOf = (s) => state.plans.find((p) => p.id === s.plan_id);
 const titleOf = (s) => `${customerOf(s).name}: ${planOf(s).name}${s.username ? ` (${s.username})` : ""}`;
 const periodsOf = (s) => state.periods.filter((p) => p.subscription_id === s.id);
-
-function addMonths(iso, months) {
-  const [y, m, d] = iso.split("-").map(Number);
-  const last = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(y, m - 1 + months, Math.min(d, last))).toISOString().slice(0, 10);
-}
 
 function whenText(n) {
   if (n === 0) return "läuft heute ab";
@@ -736,6 +731,48 @@ function customersView() {
   ];
 }
 
+function forecastSection() {
+  const months = forecast(state.subscriptions, state.today);
+  const total = months.reduce((t, m) => t + m.cents, 0);
+  if (!total) return null;
+  const max = Math.max(...months.map((m) => m.cents));
+  const expired = state.subscriptions.filter((s) => !s.ended && days(s.expires_on) < 0).length;
+  const label = (month) => new Date(`${month}-01T00:00`).toLocaleDateString("de-DE", { month: "long", year: "numeric" });
+  return [
+    h("h2", {}, "Voraussichtlich, wenn alle verlängern"),
+    h("p", {}, `${euro(total)} in 12 Monaten, im Schnitt ${euro(Math.round(total / 12))} pro Monat.`),
+    h(
+      "p",
+      { cls: "soft" },
+      `Jedes Abo zählt mit seinem jetzigen Preis in dem Monat, in dem es abläuft, kürzere Laufzeiten mehrfach. ${expired ? `${count(expired, "abgelaufenes Abo steht", "abgelaufene Abos stehen")} im laufenden Monat. ` : ""}Beendete Abos und offene Zahlungen sind nicht enthalten.`
+    ),
+    h(
+      "div",
+      { cls: "table" },
+      h(
+        "table",
+        {},
+        h("thead", {}, h("tr", {}, h("th", {}, "Monat"), h("th", { cls: "bar" }), h("th", { cls: "num" }, "Verlängerungen"), h("th", { cls: "num" }, "Erwartet"))),
+        h(
+          "tbody",
+          {},
+          months.map((m) =>
+            h(
+              "tr",
+              {},
+              h("td", {}, label(m.month)),
+              h("td", { cls: "bar planned" }, h("i", { style: { width: `${(m.cents / max) * 100}%` } })),
+              h("td", { cls: m.count ? "num" : "num soft" }, String(m.count)),
+              h("td", { cls: m.cents ? "num" : "num soft" }, euro(m.cents))
+            )
+          )
+        ),
+        h("tfoot", {}, h("tr", {}, h("td", {}, "Gesamt"), h("td"), h("td", { cls: "num" }, String(months.reduce((t, m) => t + m.count, 0))), h("td", { cls: "num" }, euro(total))))
+      )
+    ),
+  ];
+}
+
 function revenueView() {
   const paid = state.periods.filter((p) => p.paid && p.paid_on);
   const undated = state.periods.filter((p) => p.paid && !p.paid_on);
@@ -768,6 +805,7 @@ function revenueView() {
         h("tfoot", {}, h("tr", {}, h("td", {}, "Gesamt"), h("td"), h("td", { cls: "num" }, euro(sum(year)))))
       )
     ),
+    forecastSection(),
     years.length > 1 && [
       h("h2", {}, "Alle Jahre"),
       h("div", { cls: "table" }, h("table", {}, h("tbody", {}, years.map((y) => h("tr", {}, h("td", {}, y), h("td", { cls: "num" }, euro(sum(y))))))))

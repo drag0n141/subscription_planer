@@ -100,6 +100,7 @@ All settings are environment variables, see [`.env.example`](.env.example).
 ### Payments and revenue
 
 - Every term has its own amount and payment status.
+- A forecast shows the expected revenue of twelve months if every active subscription is renewed at its current price.
 - Revenue is counted by payment date, per month and year. Imported terms marked as paid have no payment date and are
   listed separately.
 

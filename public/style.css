@@ -136,6 +136,7 @@ td select { min-width: 9.5rem; }
 td .link { overflow-wrap: break-word; }
 .bar { width: 45%; vertical-align: middle; }
 .bar i { display: block; height: 0.7rem; background: var(--blue); }
+.planned i { opacity: 0.55; }
 .empty { background: var(--panel); border-radius: 8px; padding: 1.5rem; margin-top: 1.5rem; }
 section.block { background: var(--panel); border-radius: 8px; padding: 1.25rem; }
 .days { display: grid; gap: 0.5rem; }
@@ -202,6 +203,8 @@ dialog .actions { margin-top: 1.25rem; }
   .row .go { order: 5; }
 }
 @media (max-width: 34rem) {
+  .bar { display: none; }
+  tfoot td:nth-child(2):empty { display: none; }
   .form { grid-template-columns: minmax(0, 1fr); }
   .days input { width: 4rem; flex: none; }
   .days select { flex: 1; padding-inline: 0.35rem; }
