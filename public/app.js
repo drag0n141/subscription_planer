@@ -15,6 +15,7 @@ const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const FILTER_KEY = "subscription-planer-filter";
 let filter = null;
 const customerFilter = { text: "", idle: false };
+let filtersOpen = false;
 let state;
 let revenueYear = null;
 
@@ -145,12 +146,20 @@ function openDialog(title, content, onsubmit) {
     guard(() => onsubmit?.(values(form), e.submitter));
   });
   dialog.addEventListener("close", () => dialog.remove());
+  form.querySelector(".actions")?.prepend(problem);
+  if (matchMedia("(pointer: coarse)").matches) {
+    const heading = form.querySelector("h1");
+    heading.tabIndex = -1;
+    heading.autofocus = true;
+  }
   document.body.append(dialog);
   dialog.showModal();
   return { dialog, form, guard };
 }
 
 const cancel = () => h("button", { type: "button", cls: "plain", onclick: (e) => e.target.closest("dialog").close() }, "Abbrechen");
+
+const foot = (main, extras) => h("div", { cls: "foot" }, h("div", { cls: "actions" }, main), h("div", { cls: "extras" }, extras));
 
 function confirmDelete(title, text, run) {
   openDialog(
@@ -252,7 +261,7 @@ function newSubscription(customerId) {
         h("label", { cls: "wide" }, "Kunde", customer),
         fresh,
         field("Abo-Art", plan),
-        field("Username", input("username"), "Gilt nur für dieses Abo"),
+        field("Username", input("username", "", { autocapitalize: "none", spellcheck: "false" }), "Gilt nur für dieses Abo"),
         field("Preis in Euro", price),
         field("Laufzeit in Monaten", months),
         field("Beginn", starts),
@@ -398,7 +407,7 @@ function editSubscription(s) {
         "div",
         { cls: "form" },
         field("Abo-Art", h("select", { name: "planId" }, planOptions(s.plan_id))),
-        field("Username", input("username", s.username)),
+        field("Username", input("username", s.username, { autocapitalize: "none", spellcheck: "false" })),
         field("Preis in Euro", input("price", priceInput(s.price_cents), { inputmode: "decimal" }), "Gilt ab der nächsten Verlängerung"),
         field("Ablaufdatum", input("expiresOn", s.expires_on, { type: "date" })),
         field("Laufzeit in Monaten", input("months", s.months, { type: "number", min: 1, max: 120 })),
@@ -408,12 +417,8 @@ function editSubscription(s) {
       ),
       h("h2", {}, "Zeiträume und Zahlungen"),
       periodTable(s),
-      h(
-        "div",
-        { cls: "actions" },
-        h("button", { cls: "primary" }, "Änderungen speichern"),
-        cancel(),
-        h("button", { type: "button", cls: "plain push", onclick: () => { dialog.close(); editCustomer(c); } }, "Kunde öffnen"),
+      foot([h("button", { cls: "primary" }, "Änderungen speichern"), cancel()], [
+        h("button", { type: "button", cls: "plain", onclick: () => { dialog.close(); editCustomer(c); } }, "Kunde öffnen"),
         h(
           "button",
           {
@@ -427,8 +432,8 @@ function editSubscription(s) {
             },
           },
           "Löschen"
-        )
-      ),
+        ),
+      ]),
     ],
     (v) =>
       change("Änderungen gespeichert", () =>
@@ -467,12 +472,8 @@ function editCustomer(c) {
           )
         ),
       ],
-      h(
-        "div",
-        { cls: "actions" },
-        h("button", { cls: "primary" }, c ? "Änderungen speichern" : "Kunde anlegen"),
-        cancel(),
-        c && h("button", { type: "button", cls: "plain push", onclick: () => { dialog.close(); newSubscription(c.id); } }, "Neues Abo"),
+      foot([h("button", { cls: "primary" }, c ? "Änderungen speichern" : "Kunde anlegen"), cancel()], [
+        c && h("button", { type: "button", cls: "plain", onclick: () => { dialog.close(); newSubscription(c.id); } }, "Neues Abo"),
         c &&
           h(
             "button",
@@ -487,8 +488,8 @@ function editCustomer(c) {
               },
             },
             "Löschen"
-          )
-      ),
+          ),
+      ]),
     ],
     (v) =>
       change(c ? "Änderungen gespeichert" : "Kunde angelegt", () => (c ? api("PUT", `/customers/${c.id}`, v) : api("POST", "/customers", v)))
@@ -509,14 +510,10 @@ function editPlan(p, intro, after) {
         field("Laufzeit in Monaten", input("months", p?.months ?? 12, { type: "number", min: 1, max: 120 })),
         p && h("div", { cls: "wide" }, check("archived", "Bei neuen Abos ausblenden", Boolean(p.archived)))
       ),
-      h(
-        "div",
-        { cls: "actions" },
-        h("button", { cls: "primary" }, p ? "Änderungen speichern" : "Abo-Art anlegen"),
-        cancel(),
+      foot([h("button", { cls: "primary" }, p ? "Änderungen speichern" : "Abo-Art anlegen"), cancel()], [
         p && !used &&
-          h("button", { type: "button", cls: "plain danger push", onclick: () => guard(() => change("Abo-Art gelöscht", () => api("DELETE", `/plans/${p.id}`))) }, "Löschen")
-      ),
+          h("button", { type: "button", cls: "plain danger", onclick: () => guard(() => change("Abo-Art gelöscht", () => api("DELETE", `/plans/${p.id}`))) }, "Löschen"),
+      ]),
     ],
     async (v) => {
       const body = { name: v.name, priceCents: readPrice(v.price), months: Number(v.months), archived: v.archived === "on" };
@@ -648,6 +645,20 @@ function subscriptionsView() {
     Object.assign(filter, changes);
     saveFilter();
     list.replaceChildren(subscriptionList());
+    label();
+  };
+  const toggle = h("button", {
+    cls: "toggle",
+    onclick: () => {
+      filtersOpen = !filtersOpen;
+      label();
+    },
+  });
+  const label = () => {
+    const active = [filter.status !== "all", filter.plan, filter.open, filter.sort !== "expires"].filter(Boolean).length;
+    toggle.textContent = active ? `Filter (${active})` : "Filter";
+    toggle.setAttribute("aria-expanded", String(filtersOpen));
+    toggle.parentElement?.classList.toggle("open", filtersOpen);
   };
   const choices = (key, label, entries) =>
     h(
@@ -658,7 +669,7 @@ function subscriptionsView() {
   const headline = expired || soon
     ? [expired && `${expired} abgelaufen`, soon && `${soon} ${soon === 1 ? "läuft" : "laufen"} in 30 Tagen ab`].filter(Boolean).join(", ")
     : "In den nächsten 30 Tagen läuft nichts ab";
-  return [
+  const page = [
     h(
       "div",
       { cls: "head" },
@@ -668,7 +679,8 @@ function subscriptionsView() {
     h(
       "div",
       { cls: "filters" },
-      h("input", { type: "search", placeholder: "Name, Username, Abo-Art oder Notiz", "aria-label": "Abos durchsuchen", value: filter.text, oninput: (e) => update({ text: e.target.value }) }),
+      h("input", { type: "search", placeholder: "Name, Username oder Notiz", "aria-label": "Abos durchsuchen", value: filter.text, oninput: (e) => update({ text: e.target.value }) }),
+      toggle,
       choices("status", "Laufzeit", Object.entries(STATUS)),
       state.plans.length > 1 && choices("plan", "Abo-Art", [["", "Alle Abo-Arten"], ...state.plans.map((p) => [String(p.id), p.name])]),
       h("label", { cls: "sort" }, "Sortieren nach", choices("sort", "Sortieren nach", Object.entries(SORT))),
@@ -676,6 +688,8 @@ function subscriptionsView() {
     ),
     list,
   ];
+  label();
+  return page;
 }
 
 function customerTable() {
@@ -691,7 +705,7 @@ function customerTable() {
     { cls: "table", style: { marginTop: "1rem" } },
     h(
       "table",
-      {},
+      { cls: "cards" },
       h("thead", {}, h("tr", {}, ["Name", "E-Mail", "Telefon", "Aktive Abos"].map((t) => h("th", {}, t)))),
       h(
         "tbody",
@@ -754,7 +768,7 @@ function forecastSection() {
       h(
         "table",
         {},
-        h("thead", {}, h("tr", {}, h("th", {}, "Monat"), h("th", { cls: "bar" }), h("th", { cls: "num" }, "Verlängerungen"), h("th", { cls: "num" }, "Erwartet"))),
+        h("thead", {}, h("tr", {}, h("th", {}, "Monat"), h("th", { cls: "bar" }), h("th", { cls: "num" }, "Anzahl"), h("th", { cls: "num" }, "Erwartet"))),
         h(
           "tbody",
           {},
@@ -913,12 +927,44 @@ function importView() {
     const list = entries();
     const good = list.filter((e) => !e.problems.length).map((e) => e.entry);
     const bad = list.length - good.length;
+    const assign = (i, chosen) => {
+      parsed.mapping = parsed.mapping.map((x, j) => (j === i ? chosen : x === chosen && chosen !== "note" ? "" : x));
+      preview();
+    };
+    const fieldSelect = (i) =>
+      h(
+        "select",
+        { "aria-label": `Spalte ${i + 1}`, onchange: (e) => assign(i, e.target.value) },
+        option("", "Ignorieren", !parsed.mapping[i]),
+        Object.entries(FIELDS).map(([k, label]) => option(k, label, k === parsed.mapping[i]))
+      );
+    const sample = (i) => parsed.rows.map((r) => r[i]).find(Boolean) || "leer";
     result.replaceChildren(
       h("h2", {}, "Vorschau"),
       h("p", {}, "Prüfe, ob jede Spalte richtig zugeordnet ist."),
       h(
         "div",
-        { cls: "table" },
+        { cls: "narrow" },
+        h("div", { cls: "mapping" }, parsed.mapping.map((_, i) => h("div", {}, h("span", {}, sample(i)), fieldSelect(i)))),
+        h(
+          "ul",
+          { cls: "rows entries" },
+          list.map(({ entry, problems }) =>
+            h(
+              "li",
+              {},
+              h("strong", {}, entry.name || "Ohne Namen"),
+              h("small", {}, [entry.plan, entry.username, entry.priceCents === null ? "" : euro(entry.priceCents), entry.expiresOn ? `bis ${german(entry.expiresOn)}` : ""].filter(Boolean).join(", ")),
+              h("small", {}, [entry.email, entry.phone].filter(Boolean).join(", ")),
+              entry.note && h("small", {}, entry.note),
+              h("small", { cls: problems.length ? "red" : "" }, problems.join(", ") || `in Ordnung, ${count(entry.months, "Monat", "Monate")}`)
+            )
+          )
+        )
+      ),
+      h(
+        "div",
+        { cls: "table broad" },
         h(
           "table",
           {},
@@ -929,25 +975,7 @@ function importView() {
               "tr",
               {},
               h("th", { style: { minWidth: "11rem" } }, "Ergebnis"),
-              parsed.mapping.map((m, i) =>
-                h(
-                  "td",
-                  {},
-                  h(
-                    "select",
-                    {
-                      "aria-label": `Spalte ${i + 1}`,
-                      onchange: (e) => {
-                        const chosen = e.target.value;
-                        parsed.mapping = parsed.mapping.map((x, j) => (j === i ? chosen : x === chosen && chosen !== "note" ? "" : x));
-                        preview();
-                      },
-                    },
-                    option("", "Ignorieren", !m),
-                    Object.entries(FIELDS).map(([k, label]) => option(k, label, k === m))
-                  )
-                )
-              )
+              parsed.mapping.map((_, i) => h("td", {}, fieldSelect(i)))
             )
           ),
           h("tbody", {}, parsed.rows.map((row, i) => h("tr", {}, h("td", { cls: list[i].problems.length ? "red" : "soft" }, list[i].problems.join(", ") || `in Ordnung, ${count(list[i].entry.months, "Monat", "Monate")}`), row.map((c) => h("td", { style: { whiteSpace: "pre-line" } }, c)))))
@@ -1000,6 +1028,7 @@ const VIEWS = { abos: subscriptionsView, kunden: customersView, einnahmen: reven
 
 function render() {
   const name = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "abos";
+  document.body.dataset.view = name === "import" ? "einstellungen" : name;
   view.replaceChildren(...[VIEWS[name]()].flat(3).filter((n) => n != null && n !== false));
   for (const a of document.querySelectorAll("nav a")) {
     const active = a.hash === `#${name === "import" ? "einstellungen" : name}`;
