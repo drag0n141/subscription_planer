@@ -10,7 +10,7 @@ async function setup(t) {
   const plan = (await s.call("POST", "/plans", { name: "Jahresabo", priceCents: 6000, months: 12 })).data.id;
   const create = (extra = {}) =>
     s.call("POST", "/subscriptions", {
-      customer: { name: "Erika Muster", username: "erika" },
+      customer: { name: "Erika Muster" }, username: "erika",
       planId: plan, priceCents: 6000, months: 12, startsOn: "2026-01-10", expiresOn: "2027-01-10", ...extra,
     });
   const state = async () => (await s.call("GET", "/state")).data;
@@ -38,8 +38,9 @@ test("one customer can have several subscriptions and deleting removes them", as
   const { call, create, state } = await setup(t);
   await create();
   const customerId = (await state()).customers[0].id;
-  assert.equal((await create({ customerId })).status, 201);
+  assert.equal((await create({ customerId, username: "erika2" })).status, 201);
   let s = await state();
+  assert.deepEqual(s.subscriptions.map((x) => x.username), ["erika", "erika2"]);
   assert.equal(s.customers.length, 1);
   assert.equal(s.subscriptions.length, 2);
   await call("DELETE", `/customers/${customerId}`);
@@ -62,9 +63,9 @@ test("invalid input is rejected and leaves nothing behind", async (t) => {
 test("import groups customers, skips duplicates and is atomic", async (t) => {
   const { call, state } = await setup(t);
   const row = { name: "Max Beispiel", username: "max", email: "m@example.com", phone: "", plan: "Jahresabo", priceCents: 5000, months: 12, expiresOn: "2027-05-01" };
-  const rows = [row, { ...row, plan: "Zusatz" }];
-  assert.deepEqual((await call("POST", "/import", { rows, paid: true })).data, { added: 2, skipped: 0 });
-  assert.deepEqual((await call("POST", "/import", { rows, paid: true })).data, { added: 0, skipped: 2 });
+  const rows = [row, { ...row, username: "max2" }, { ...row, plan: "Zusatz" }];
+  assert.deepEqual((await call("POST", "/import", { rows, paid: true })).data, { added: 3, skipped: 0 });
+  assert.deepEqual((await call("POST", "/import", { rows, paid: true })).data, { added: 0, skipped: 3 });
   const failed = await call("POST", "/import", { rows: [{ ...row, name: "Neu" }, { ...row, expiresOn: "x" }] });
   assert.equal(failed.status, 400);
   assert.match(failed.data.error, /^Eintrag 2/);

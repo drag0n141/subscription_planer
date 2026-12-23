@@ -30,7 +30,6 @@ const reminderDays = (v) => {
 };
 const customerInput = (b) => ({
   name: text(b?.name, "Name", { required: true }),
-  username: text(b?.username, "Username"),
   email: text(b?.email, "E-Mail"),
   phone: text(b?.phone, "Telefon"),
   note: text(b?.note, "Notiz", { max: 2000 }),
@@ -51,8 +50,8 @@ export function createApi(db, reminders, config, now = () => new Date()) {
   const addCustomer = (c) =>
     Number(
       db.run(
-        "INSERT INTO customers (name, username, email, phone, note) VALUES (?, ?, ?, ?, ?)",
-        c.name, c.username, c.email, c.phone, c.note
+        "INSERT INTO customers (name, email, phone, note) VALUES (?, ?, ?, ?)",
+        c.name, c.email, c.phone, c.note
       ).lastInsertRowid
     );
   const addPeriod = (subscriptionId, { from, to, amount, paid, paidOn }) =>
@@ -63,9 +62,9 @@ export function createApi(db, reminders, config, now = () => new Date()) {
   const addSubscription = (s) =>
     Number(
       db.run(
-        `INSERT INTO subscriptions (customer_id, plan_id, price_cents, months, expires_on, note, reminder_days)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        s.customerId, s.planId, s.price, s.months, s.expires, s.note, s.days
+        `INSERT INTO subscriptions (customer_id, plan_id, username, price_cents, months, expires_on, note, reminder_days)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        s.customerId, s.planId, s.username, s.price, s.months, s.expires, s.note, s.days
       ).lastInsertRowid
     );
   const daysOrNull = (v) => (v == null ? null : JSON.stringify(reminderDays(v)));
@@ -92,8 +91,8 @@ export function createApi(db, reminders, config, now = () => new Date()) {
     const { id } = find("customers", req.params.id, "Kunde");
     const c = customerInput(req.body);
     db.run(
-      "UPDATE customers SET name = ?, username = ?, email = ?, phone = ?, note = ? WHERE id = ?",
-      c.name, c.username, c.email, c.phone, c.note, id
+      "UPDATE customers SET name = ?, email = ?, phone = ?, note = ? WHERE id = ?",
+      c.name, c.email, c.phone, c.note, id
     );
     res.json({ ok: true });
   });
@@ -142,6 +141,7 @@ export function createApi(db, reminders, config, now = () => new Date()) {
     if (to < from) throw new Invalid("Das Ablaufdatum liegt vor dem Beginn.");
     const s = {
       planId: plan.id,
+      username: text(b.username, "Username"),
       price: cents(b.priceCents),
       months: term(b.months),
       expires: to,
@@ -163,10 +163,10 @@ export function createApi(db, reminders, config, now = () => new Date()) {
     const expires = date(b.expiresOn, "Ablaufdatum");
     const period = lastPeriod(id);
     if (period?.from_on && expires < period.from_on) throw new Invalid("Das Ablaufdatum liegt vor dem Beginn des laufenden Zeitraums.");
-    const values = [plan.id, cents(b.priceCents), term(b.months), expires, b.ended === true ? 1 : 0, text(b.note, "Notiz", { max: 2000 }), daysOrNull(b.reminderDays)];
+    const values = [plan.id, text(b.username, "Username"), cents(b.priceCents), term(b.months), expires, b.ended === true ? 1 : 0, text(b.note, "Notiz", { max: 2000 }), daysOrNull(b.reminderDays)];
     db.tx(() => {
       db.run(
-        `UPDATE subscriptions SET plan_id = ?, price_cents = ?, months = ?, expires_on = ?, ended = ?, note = ?, reminder_days = ?
+        `UPDATE subscriptions SET plan_id = ?, username = ?, price_cents = ?, months = ?, expires_on = ?, ended = ?, note = ?, reminder_days = ?
          WHERE id = ?`,
         ...values, id
       );
@@ -250,7 +250,7 @@ export function createApi(db, reminders, config, now = () => new Date()) {
   api.post("/import", (req, res) => {
     const { rows, paid } = req.body ?? {};
     if (!Array.isArray(rows) || !rows.length || rows.length > 5000) throw new Invalid("Keine Einträge zum Importieren.");
-    const key = (c) => [c.name, c.username, c.email].map((v) => v.toLowerCase()).join("\u0000");
+    const key = (c) => [c.name, c.email].map((v) => v.toLowerCase()).join("\u0000");
     const result = db.tx(() => {
       const customers = new Map(db.all("SELECT * FROM customers").map((c) => [key(c), c.id]));
       let added = 0;
@@ -258,6 +258,7 @@ export function createApi(db, reminders, config, now = () => new Date()) {
       rows.forEach((r, i) => {
         try {
           const c = customerInput(r);
+          const username = text(r.username, "Username");
           const expires = date(r.expiresOn, "Ablaufdatum");
           const price = cents(r.priceCents);
           const months = term(r.months);
@@ -271,11 +272,11 @@ export function createApi(db, reminders, config, now = () => new Date()) {
           if (!customerId) {
             customerId = addCustomer(c);
             customers.set(key(c), customerId);
-          } else if (db.get("SELECT 1 FROM subscriptions WHERE customer_id = ? AND plan_id = ? AND expires_on = ?", customerId, plan.id, expires)) {
+          } else if (db.get("SELECT 1 FROM subscriptions WHERE customer_id = ? AND plan_id = ? AND expires_on = ? AND username = ? COLLATE NOCASE", customerId, plan.id, expires, username)) {
             skipped += 1;
             return;
           }
-          const id = addSubscription({ customerId, planId: plan.id, price, months, expires, note: "", days: null });
+          const id = addSubscription({ customerId, planId: plan.id, username, price, months, expires, note: "", days: null });
           addPeriod(id, { from: null, to: expires, amount: price, paid: paid === true, paidOn: null });
           added += 1;
         } catch (e) {

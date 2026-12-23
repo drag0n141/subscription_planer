@@ -12,7 +12,7 @@ export const fill = (template, values) =>
 export function findDue(db, today) {
   const { days: defaults } = db.getSettings();
   const rows = db.all(`
-    SELECT s.*, c.name, c.username, c.email, c.phone, p.name AS plan
+    SELECT s.*, c.name, c.email, c.phone, p.name AS plan
     FROM subscriptions s
     JOIN customers c ON c.id = s.customer_id
     JOIN plans p ON p.id = s.plan_id

@@ -87,7 +87,8 @@ All settings are environment variables, see [`.env.example`](.env.example).
 ### Subscriptions and customers
 
 - Subscriptions are grouped by remaining time. Search covers name, username, email, phone and subscription type.
-- A customer can have several subscriptions. Subscription types carry a default price and term.
+- A customer has a name, email, phone and note, and can have several subscriptions. Each subscription has its own
+  username. Subscription types carry a default price and term.
 - A renewal suggests the new date and price and is saved as paid or open. It can be undone.
 - Ended subscriptions stay in the history but no longer trigger reminders.
 
@@ -112,6 +113,7 @@ address (`http://apprise:8000/notify/`). The stateless address needs direct targ
 
 Paste a note or choose a text file. Lines separated by semicolon, comma, tab, vertical bar or dash are recognized, and
 so are blocks with one field per line. The preview shows the detected columns before anything is saved.
+Rows with the same name and email become one customer with several subscriptions.
 
 ## Operation
 

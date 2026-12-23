@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-const MIGRATIONS = [
+export const MIGRATIONS = [
   `
   CREATE TABLE customers (
     id INTEGER PRIMARY KEY,
@@ -59,6 +59,11 @@ const MIGRATIONS = [
     name TEXT NOT NULL,
     expires_at INTEGER NOT NULL
   ) WITHOUT ROWID;
+  `,
+  `
+  ALTER TABLE subscriptions ADD COLUMN username TEXT NOT NULL DEFAULT '';
+  UPDATE subscriptions SET username = (SELECT username FROM customers WHERE customers.id = subscriptions.customer_id);
+  ALTER TABLE customers DROP COLUMN username;
   `,
 ];
 

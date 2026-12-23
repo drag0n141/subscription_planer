@@ -30,7 +30,7 @@ async function setup(t, settings = {}) {
 
 test("sends once per configured point, not before the configured time", async (t) => {
   const { add, at, sent } = await setup(t);
-  await add("Erika", "2026-12-30");
+  await add("Erika", "2026-12-30", { username: "erika1" });
   await at(23, 8);
   assert.equal(sent.length, 0);
   await at(23, 9);
@@ -38,7 +38,7 @@ test("sends once per configured point, not before the configured time", async (t
   await at(24, 9);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].title, "Erika: Jahresabo läuft in 7 Tagen ab");
-  assert.match(sent[0].body, /^Jahresabo von Erika läuft in 7 Tagen ab\. Ablaufdatum: 30\.12\.2026, Preis: 60,00/);
+  assert.match(sent[0].body, /^Jahresabo von Erika \(erika1\) läuft in 7 Tagen ab\. Ablaufdatum: 30\.12\.2026, Preis: 60,00/);
   await at(29, 9);
   assert.equal(sent.length, 2);
   assert.match(sent[1].body, /morgen/);
