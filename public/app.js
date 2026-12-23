@@ -75,6 +75,7 @@ const change = async (message, request, action) => {
 
 const customerOf = (s) => state.customers.find((c) => c.id === s.customer_id);
 const planOf = (s) => state.plans.find((p) => p.id === s.plan_id);
+const titleOf = (s) => `${customerOf(s).name}: ${planOf(s).name}${s.username ? ` (${s.username})` : ""}`;
 const periodsOf = (s) => state.periods.filter((p) => p.subscription_id === s.id);
 
 function addMonths(iso, months) {
@@ -184,7 +185,6 @@ function reminderFields(current) {
 
 const customerFields = (c = {}) => [
   field("Name", input("name", c.name, { required: true })),
-  field("Username", input("username", c.username)),
   field("E-Mail", input("email", c.email, { type: "email" })),
   field("Telefon", input("phone", c.phone, { type: "tel" })),
 ];
@@ -201,7 +201,7 @@ function newSubscription(customerId) {
     "select",
     { name: "customerId", onchange: () => (fresh.hidden = customer.value !== "") },
     option("", "Neuer Kunde", !customerId),
-    state.customers.map((c) => option(c.id, c.username ? `${c.name} (${c.username})` : c.name, c.id === customerId))
+    state.customers.map((c) => option(c.id, c.email ? `${c.name} (${c.email})` : c.name, c.id === customerId))
   );
   const plan = h("select", { name: "planId" }, planOptions());
   const price = input("price", "", { inputmode: "decimal" });
@@ -231,6 +231,7 @@ function newSubscription(customerId) {
         h("label", { cls: "wide" }, "Kunde", customer),
         fresh,
         field("Abo-Art", plan),
+        field("Username", input("username"), "Gilt nur für dieses Abo"),
         field("Preis in Euro", price),
         field("Laufzeit in Monaten", months),
         field("Beginn", starts),
@@ -245,7 +246,8 @@ function newSubscription(customerId) {
       change("Abo angelegt", () =>
         api("POST", "/subscriptions", {
           customerId: Number(v.customerId) || null,
-          customer: { name: v.name, username: v.username, email: v.email, phone: v.phone },
+          customer: { name: v.name, email: v.email, phone: v.phone },
+          username: v.username,
           planId: Number(v.planId),
           priceCents: readPrice(v.price),
           months: Number(v.months),
@@ -269,7 +271,7 @@ function renew(s) {
     option("today", `Heute (${german(state.today)})`)
   );
   openDialog(
-    `${customerOf(s).name}: ${planOf(s).name} verlängern`,
+    `${titleOf(s)} verlängern`,
     [
       h(
         "div",
@@ -330,7 +332,7 @@ function periodTable(s) {
 
 function editPayment(s, p) {
   openDialog(
-    `Zahlung von ${customerOf(s).name}`,
+    `Zahlung für ${titleOf(s)}`,
     [
       h(
         "div",
@@ -359,12 +361,13 @@ function editSubscription(s) {
   const c = customerOf(s);
   const reminders = reminderFields(s.reminder_days);
   const { dialog } = openDialog(
-    `${c.name}: ${planOf(s).name}`,
+    titleOf(s),
     [
       h(
         "div",
         { cls: "form" },
         field("Abo-Art", h("select", { name: "planId" }, planOptions(s.plan_id))),
+        field("Username", input("username", s.username)),
         field("Preis in Euro", input("price", priceInput(s.price_cents), { inputmode: "decimal" }), "Gilt ab der nächsten Verlängerung"),
         field("Ablaufdatum", input("expiresOn", s.expires_on, { type: "date" })),
         field("Laufzeit in Monaten", input("months", s.months, { type: "number", min: 1, max: 120 })),
@@ -400,6 +403,7 @@ function editSubscription(s) {
       change("Änderungen gespeichert", () =>
         api("PUT", `/subscriptions/${s.id}`, {
           planId: Number(v.planId),
+          username: v.username,
           priceCents: readPrice(v.price),
           months: Number(v.months),
           expiresOn: v.expiresOn,
@@ -426,7 +430,7 @@ function editCustomer(c) {
             h(
               "li",
               {},
-              h("button", { type: "button", cls: "link", onclick: () => { dialog.close(); editSubscription(s); } }, planOf(s).name),
+              h("button", { type: "button", cls: "link", onclick: () => { dialog.close(); editSubscription(s); } }, s.username ? `${planOf(s).name} (${s.username})` : planOf(s).name),
               s.ended ? ", beendet" : `, ${whenText(days(s.expires_on))} (${german(s.expires_on)})`
             )
           )
@@ -504,7 +508,7 @@ function subscriptionRow(s, scale) {
       "div",
       { cls: "who" },
       h("button", { cls: "link", onclick: () => editSubscription(s) }, c.name),
-      h("small", {}, [planOf(s).name, c.username].filter(Boolean).join(", "))
+      h("small", {}, [planOf(s).name, s.username].filter(Boolean).join(", "))
     ),
     s.ended
       ? h("div")
@@ -523,7 +527,7 @@ function subscriptionRow(s, scale) {
         ? h("button", { cls: "amber", onclick: () => editPayment(s, open[open.length - 1]) }, `${euro(open.reduce((sum, p) => sum + p.amount_cents, 0))} offen`)
         : h("small", {}, "bezahlt")
     ),
-    h("div", { cls: "go" }, h("button", { onclick: () => renew(s), "aria-label": `${c.name}, ${planOf(s).name} verlängern` }, "Verlängern"))
+    h("div", { cls: "go" }, h("button", { onclick: () => renew(s), "aria-label": `${titleOf(s)} verlängern` }, "Verlängern"))
   );
 }
 
@@ -531,7 +535,7 @@ function subscriptionList() {
   const query = filter.text.toLowerCase();
   const matches = state.subscriptions.filter((s) => {
     const c = customerOf(s);
-    const haystack = [c.name, c.username, c.email, c.phone, planOf(s).name].join(" ").toLowerCase();
+    const haystack = [c.name, s.username, c.email, c.phone, planOf(s).name].join(" ").toLowerCase();
     return haystack.includes(query) && (!filter.open || periodsOf(s).some((p) => !p.paid));
   });
   if (!matches.length) return h("div", { cls: "empty" }, h("p", {}, "Kein Abo passt zu dieser Suche."));
@@ -611,7 +615,7 @@ function customersView() {
           h(
             "table",
             {},
-            h("thead", {}, h("tr", {}, ["Name", "Username", "E-Mail", "Telefon", "Abos"].map((t) => h("th", {}, t)))),
+            h("thead", {}, h("tr", {}, ["Name", "E-Mail", "Telefon", "Aktive Abos"].map((t) => h("th", {}, t)))),
             h(
               "tbody",
               {},
@@ -620,10 +624,9 @@ function customersView() {
                   "tr",
                   {},
                   h("td", {}, h("button", { cls: "link", onclick: () => editCustomer(c) }, c.name)),
-                  h("td", {}, c.username),
                   h("td", {}, c.email && h("a", { href: `mailto:${c.email}` }, c.email)),
                   h("td", {}, c.phone && h("a", { href: `tel:${c.phone.replace(/[^\d+]/g, "")}` }, c.phone)),
-                  h("td", {}, String(state.subscriptions.filter((s) => s.customer_id === c.id && !s.ended).length))
+                  h("td", {}, state.subscriptions.filter((s) => s.customer_id === c.id && !s.ended).map((s) => h("div", {}, s.username ? `${planOf(s).name} (${s.username})` : planOf(s).name)))
                 )
               )
             )
