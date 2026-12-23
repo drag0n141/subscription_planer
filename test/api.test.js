@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { serve } from "./helpers.js";
+
+const now = () => new Date(2026, 11, 23, 10, 0);
+
+async function setup(t) {
+  const s = await serve({}, { now });
+  t.after(s.close);
+  const plan = (await s.call("POST", "/plans", { name: "Jahresabo", priceCents: 6000, months: 12 })).data.id;
+  const create = (extra = {}) =>
+    s.call("POST", "/subscriptions", {
+      customer: { name: "Erika Muster", username: "erika" },
+      planId: plan, priceCents: 6000, months: 12, startsOn: "2026-01-10", expiresOn: "2027-01-10", ...extra,
+    });
+  const state = async () => (await s.call("GET", "/state")).data;
+  return { ...s, plan, create, state };
+}
+
+test("renew and undo keep expiry and payments consistent", async (t) => {
+  const { call, create, state } = await setup(t);
+  const { id } = (await create({ paid: true })).data;
+  const renewed = await call("POST", `/subscriptions/${id}/renew`, { expectedExpiry: "2027-01-10", paid: false });
+  assert.equal(renewed.data.expiresOn, "2028-01-10");
+  assert.equal((await call("POST", `/subscriptions/${id}/renew`, { expectedExpiry: "2027-01-10" })).status, 409);
+  let s = await state();
+  assert.deepEqual(s.periods.map((p) => [p.to_on, p.paid, p.paid_on]), [["2028-01-10", 0, null], ["2027-01-10", 1, "2026-12-23"]]);
+  await call("PUT", `/periods/${s.periods[0].id}/payment`, { paid: true, paidOn: "2026-12-20" });
+  assert.equal((await state()).periods[0].paid_on, "2026-12-20");
+  await call("POST", `/subscriptions/${id}/undo-renewal`);
+  s = await state();
+  assert.equal(s.subscriptions[0].expires_on, "2027-01-10");
+  assert.equal(s.periods.length, 1);
+  assert.equal((await call("POST", `/subscriptions/${id}/undo-renewal`)).status, 409);
+});
+
+test("one customer can have several subscriptions and deleting removes them", async (t) => {
+  const { call, create, state } = await setup(t);
+  await create();
+  const customerId = (await state()).customers[0].id;
+  assert.equal((await create({ customerId })).status, 201);
+  let s = await state();
+  assert.equal(s.customers.length, 1);
+  assert.equal(s.subscriptions.length, 2);
+  await call("DELETE", `/customers/${customerId}`);
+  s = await state();
+  assert.equal(s.subscriptions.length + s.periods.length, 0);
+});
+
+test("invalid input is rejected and leaves nothing behind", async (t) => {
+  const { call, create, plan, state } = await setup(t);
+  assert.equal((await create({ expiresOn: "2027-02-30" })).status, 400);
+  assert.equal((await create({ expiresOn: "2025-01-01" })).status, 400);
+  assert.equal((await create({ customer: { name: " " } })).status, 400);
+  assert.equal((await create({ priceCents: -1 })).status, 400);
+  assert.equal((await call("POST", "/plans", { name: "jahresabo", priceCents: 1, months: 1 })).status, 400);
+  assert.equal((await state()).customers.length, 0);
+  await create();
+  assert.equal((await call("DELETE", `/plans/${plan}`)).status, 409);
+});
+
+test("import groups customers, skips duplicates and is atomic", async (t) => {
+  const { call, state } = await setup(t);
+  const row = { name: "Max Beispiel", username: "max", email: "m@example.com", phone: "", plan: "Jahresabo", priceCents: 5000, months: 12, expiresOn: "2027-05-01" };
+  const rows = [row, { ...row, plan: "Zusatz" }];
+  assert.deepEqual((await call("POST", "/import", { rows, paid: true })).data, { added: 2, skipped: 0 });
+  assert.deepEqual((await call("POST", "/import", { rows, paid: true })).data, { added: 0, skipped: 2 });
+  const failed = await call("POST", "/import", { rows: [{ ...row, name: "Neu" }, { ...row, expiresOn: "x" }] });
+  assert.equal(failed.status, 400);
+  assert.match(failed.data.error, /^Eintrag 2/);
+  const s = await state();
+  assert.equal(s.customers.length, 1);
+  assert.equal(s.plans.length, 2);
+  assert.ok(s.periods.every((p) => p.paid === 1 && p.paid_on === null));
+});
+
+test("changes need the client header", async (t) => {
+  const { base } = await setup(t);
+  const res = await fetch(`${base}/api/plans`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  assert.equal(res.status, 403);
+});
