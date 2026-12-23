@@ -116,6 +116,7 @@ legend { font-weight: 580; padding: 0; margin-bottom: 0.25rem; }
 }
 .link:hover { background: none; text-decoration: underline; text-underline-offset: 3px; }
 .who small, .when small { display: block; color: var(--soft); font-size: 0.875rem; overflow-wrap: anywhere; }
+.who .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .track { position: relative; height: 0.7rem; background: var(--track); }
 .track i { position: absolute; inset: 0 auto 0 0; background: var(--blue); }
 .track i.soon { background: var(--amber-fill); }

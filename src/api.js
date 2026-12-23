@@ -263,10 +263,12 @@ export function createApi(db, reminders, config, now = () => new Date()) {
       const customers = new Map(db.all("SELECT * FROM customers").map((c) => [key(c), c.id]));
       let added = 0;
       let skipped = 0;
+      let updated = 0;
       rows.forEach((r, i) => {
         try {
           const c = customerInput(r);
           const username = text(r.username, "Username");
+          const note = c.note;
           const expires = date(r.expiresOn, "Ablaufdatum");
           const price = cents(r.priceCents);
           const months = term(r.months);
@@ -278,13 +280,24 @@ export function createApi(db, reminders, config, now = () => new Date()) {
           }
           let customerId = customers.get(key(c));
           if (!customerId) {
-            customerId = addCustomer(c);
+            customerId = addCustomer({ ...c, note: "" });
             customers.set(key(c), customerId);
-          } else if (db.get("SELECT 1 FROM subscriptions WHERE customer_id = ? AND plan_id = ? AND expires_on = ? AND username = ? COLLATE NOCASE", customerId, plan.id, expires, username)) {
-            skipped += 1;
-            return;
+          } else {
+            const existing = db.get(
+              "SELECT id, note FROM subscriptions WHERE customer_id = ? AND plan_id = ? AND expires_on = ? AND username = ? COLLATE NOCASE",
+              customerId, plan.id, expires, username
+            );
+            if (existing && note && !existing.note) {
+              db.run("UPDATE subscriptions SET note = ? WHERE id = ?", note, existing.id);
+              updated += 1;
+              return;
+            }
+            if (existing) {
+              skipped += 1;
+              return;
+            }
           }
-          const id = addSubscription({ customerId, planId: plan.id, username, price, months, expires, note: "", days: null });
+          const id = addSubscription({ customerId, planId: plan.id, username, price, months, expires, note, days: null });
           addPeriod(id, { from: null, to: expires, amount: price, paid: paid === true, paidOn: null });
           added += 1;
         } catch (e) {
@@ -292,7 +305,7 @@ export function createApi(db, reminders, config, now = () => new Date()) {
           throw e;
         }
       });
-      return { added, skipped };
+      return { added, skipped, updated };
     });
     res.json(result);
   });

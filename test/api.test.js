@@ -64,8 +64,8 @@ test("import groups customers, skips duplicates and is atomic", async (t) => {
   const { call, state } = await setup(t);
   const row = { name: "Max Beispiel", username: "max", email: "m@example.com", phone: "", plan: "Jahresabo", priceCents: 5000, months: 12, expiresOn: "2027-05-01" };
   const rows = [row, { ...row, username: "max2" }, { ...row, plan: "Zusatz" }];
-  assert.deepEqual((await call("POST", "/import", { rows, paid: true })).data, { added: 3, skipped: 0 });
-  assert.deepEqual((await call("POST", "/import", { rows, paid: true })).data, { added: 0, skipped: 3 });
+  assert.deepEqual((await call("POST", "/import", { rows, paid: true })).data, { added: 3, skipped: 0, updated: 0 });
+  assert.deepEqual((await call("POST", "/import", { rows, paid: true })).data, { added: 0, skipped: 3, updated: 0 });
   const failed = await call("POST", "/import", { rows: [{ ...row, name: "Neu" }, { ...row, expiresOn: "x" }] });
   assert.equal(failed.status, 400);
   assert.match(failed.data.error, /^Eintrag 2/);
@@ -93,4 +93,15 @@ test("each subscription carries a WhatsApp message from the template", async (t)
   const { settings } = await state();
   await call("PUT", "/settings", { ...settings, whatsapp: "" });
   assert.equal((await state()).subscriptions[0].whatsapp_text, "");
+});
+
+test("notes are imported and added to subscriptions imported without them", async (t) => {
+  const { call, state } = await setup(t);
+  const row = { name: "Max", username: "max", email: "", phone: "", plan: "Jahresabo", priceCents: 5000, months: 12, expiresOn: "2027-05-01" };
+  await call("POST", "/import", { rows: [row] });
+  assert.deepEqual((await call("POST", "/import", { rows: [{ ...row, note: "2 Geräte" }] })).data, { added: 0, skipped: 0, updated: 1 });
+  assert.deepEqual((await call("POST", "/import", { rows: [{ ...row, note: "anders" }] })).data, { added: 0, skipped: 1, updated: 0 });
+  const s = await state();
+  assert.deepEqual(s.subscriptions.map((x) => x.note), ["2 Geräte"]);
+  assert.equal(s.customers[0].note, "");
 });

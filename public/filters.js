@@ -44,7 +44,7 @@ export function filterSubscriptions(items, f) {
   return items
     .filter(
       (i) =>
-        contains(f.text.trim(), [i.name, i.username, i.email, i.phone, i.plan]) &&
+        contains(f.text.trim(), [i.name, i.username, i.email, i.phone, i.plan, i.note]) &&
         (!f.open || i.open) &&
         (!f.plan || i.planId === Number(f.plan)) &&
         statusTests[f.status](i)

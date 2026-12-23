@@ -6,15 +6,17 @@ export const FIELDS = {
   price: "Preis",
   expires: "Ablaufdatum",
   plan: "Abo-Art",
+  note: "Notiz",
 };
 
 const HEADERS = [
+  ["note", /notiz|info|bemerk|anmerk|kommentar|hinweis|sonstig/i],
   ["username", /user|benutzer|login|nick/i],
   ["email", /mail/i],
   ["phone", /tel|handy|mobil|phone|rufnummer/i],
   ["price", /preis|price|betrag|kosten/i],
-  ["expires", /ablauf|expir|gültig|datum|läuft|ende|bis/i],
-  ["plan", /abo|art|plan|paket|tarif|produkt/i],
+  ["expires", /ablauf|expir|gültig|läuft|ende|\bbis\b|^datum$/i],
+  ["plan", /abo|\bart\b|plan|paket|tarif|produkt/i],
   ["name", /name|kunde/i],
 ];
 
@@ -90,34 +92,48 @@ function keyValueRecords(text) {
       continue;
     }
     lines += 1;
-    const m = line.match(/^[\s*-]*([^:;|\t]{2,30}):\s*(.*)$/);
+    const m = line.match(/^[\s*-]*([^:;|,@\t]{2,30}):\s*(.*)$/);
     const field = m ? headerField(m[1]) : "";
-    if (!field) continue;
+    if (!field || field === "note") {
+      const text = field ? m[2].trim() : line.replace(/^[\s*-]+/, "").trim();
+      if (field) pairs += 1;
+      if (text) current.note = current.note ? `${current.note}\n${text}` : text;
+      continue;
+    }
     pairs += 1;
     if (field in current) flush();
     current[field] = m[2].trim();
   }
   flush();
-  return lines && pairs / lines > 0.6 ? records : null;
+  return lines && pairs / lines >= 0.4 ? records.filter((r) => Object.keys(r).some((f) => f !== "note")) : null;
 }
 
 export function parseList(text) {
   const records = keyValueRecords(text);
   if (records) {
     const mapping = Object.keys(FIELDS).filter((f) => records.some((r) => f in r));
-    return { rows: records.map((r) => mapping.map((f) => r[f] ?? "")), mapping };
+    return { rows: records.map((r) => mapping.map((f) => r[f] ?? "")), mapping, labels: [] };
   }
 
   const lines = text.split(/\r?\n/).filter((l) => l.trim() && !/^[\s|:=-]+$/.test(l));
-  if (!lines.length) return { rows: [], mapping: [] };
+  if (!lines.length) return { rows: [], mapping: [], labels: [] };
   const delimiter =
     ["\t", ";", "|", ",", /\s+[-–]\s+/, /\s{2,}/].find(
-      (d) => lines.filter((l) => split(l, d).length >= 3).length >= lines.length * 0.6
+      (d) => lines.filter((l) => split(l, d).length >= 3).length >= lines.length * 0.4
     ) ?? /\s{2,}/;
-  let rows = lines.map((l) => split(delimiter === "|" ? l.trim().replace(/^\||\|$/g, "") : l, delimiter));
+  const cells = lines.map((l) => split(delimiter === "|" ? l.trim().replace(/^\||\|$/g, "") : l, delimiter));
+  const extras = new Map();
+  let rows = [];
+  for (const row of cells) {
+    const text = row.filter(Boolean).join(" ");
+    if (row.length === 1 && rows.length) {
+      const last = rows.at(-1);
+      extras.set(last, extras.has(last) ? `${extras.get(last)}\n${text}` : text);
+    } else rows.push(row);
+  }
 
   const width = Math.max(...rows.map((r) => r.length));
-  rows = rows.map((r) => [...r, ...Array(width - r.length).fill("")]);
+  rows = rows.map((r) => [...r, ...Array(width - r.length).fill(""), ...(extras.size ? [extras.get(r) ?? ""] : [])]);
 
   const looksLikeData = (s) => isEmail(s) || parseDate(s) || isPhone(s) || isPrice(s);
   const isHeader = rows[0].filter(headerField).length >= 2 && !rows[0].some(looksLikeData);
@@ -125,14 +141,16 @@ export function parseList(text) {
     const used = new Set();
     const mapping = rows[0].map((label) => {
       const f = headerField(label);
-      if (!f || used.has(f)) return "";
+      if (!f || used.has(f)) return "note";
       used.add(f);
       return f;
     });
-    return { rows: rows.slice(1), mapping };
+    const labels = rows[0].map((label, i) => (mapping[i] === "note" && headerField(label) !== "note" ? label : ""));
+    return { rows: rows.slice(1), mapping, labels };
   }
 
-  const mapping = Array(width).fill("");
+  const mapping = Array(rows[0].length).fill("");
+  if (extras.size) mapping[width] = "note";
   const share = (i, test) => {
     const filled = rows.map((r) => r[i]).filter(Boolean);
     return filled.length ? filled.filter(test).length / filled.length : 0;
@@ -145,7 +163,7 @@ export function parseList(text) {
     const i = mapping.findIndex((m, index) => !m && share(index, () => true) > 0);
     if (i >= 0) mapping[i] = field;
   }
-  return { rows, mapping };
+  return { rows, mapping: mapping.map((m) => m || "note"), labels: [] };
 }
 
 const TERMS = [[/viertelj|quartal/i, 3], [/halbj/i, 6], [/monat/i, 1], [/jahr|jährlich/i, 12]];
@@ -156,18 +174,23 @@ export function guessMonths(name) {
   return TERMS.find(([re]) => re.test(name))?.[1] ?? null;
 }
 
-export function toEntries({ rows, mapping }, { plan, months, plans = [] }) {
+export function toEntries({ rows, mapping, labels = [] }, { plan, months, plans = [] }) {
   const monthsOf = (name) => plans.find((p) => p.name.toLowerCase() === name.toLowerCase())?.months ?? guessMonths(name) ?? months;
   return rows.map((row) => {
     const value = (field) => {
       const i = mapping.indexOf(field);
       return i < 0 ? "" : row[i] ?? "";
     };
+    const note = row
+      .map((text, i) => (mapping[i] === "note" && text ? (labels[i] ? `${labels[i]}: ${text}` : text) : ""))
+      .filter(Boolean)
+      .join("\n");
     const entry = {
       name: value("name") || value("username"),
       username: value("username"),
       email: value("email"),
       phone: value("phone"),
+      note,
       plan: value("plan") || plan,
       priceCents: parseCents(value("price")),
       expiresOn: parseDate(value("expires")),

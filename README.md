@@ -118,7 +118,8 @@ address (`http://apprise:8000/notify/`). The stateless address needs direct targ
 
 Paste a note or choose a text file. Lines separated by semicolon, comma, tab, vertical bar or dash are recognized, and
 so are blocks with one field per line. The preview shows the detected columns before anything is saved.
-Rows with the same name and email become one customer with several subscriptions.
+Rows with the same name and email become one customer with several subscriptions. Everything that fits no other field
+goes into the note of the subscription. Importing the same list again only fills in missing notes.
 
 ## Operation
 

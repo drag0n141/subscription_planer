@@ -12,6 +12,7 @@ const expected = {
   priceCents: 1250,
   expiresOn: "2027-03-01",
   months: 12,
+  note: "",
 };
 const variants = {
   "semicolon with header": "Name;Username;E-Mail;Telefon;Preis;Ablaufdatum\nErika Muster;erika;erika@example.com;0151 2345678;12,50 €;01.03.2027",
@@ -58,3 +59,20 @@ test("terms come from existing types, then from the name, then from the default"
   const entries = toEntries(list, { ...defaults, plans: [{ name: "premium", months: 24 }] });
   assert.deepEqual(entries.map((e) => e.entry.months), [24, 1, 12]);
 });
+
+const notes = {
+  "extra column with header": ["Name;Preis;Ablauf;Gerät;Info\nA;5;01.01.2027;Fire TV;zahlt bar", "Gerät: Fire TV\nzahlt bar"],
+  "purchase date is not the expiry": ["Name;Kaufdatum;Preis;Ablaufdatum\nA;01.01.2026;5;01.01.2027", "Kaufdatum: 01.01.2026"],
+  "extra column without header": ["A, a1, a@example.com, 5, 01.01.2027, zwei Geräte\nB, b1, b@example.com, 5, 01.02.2027, ", "zwei Geräte"],
+  "text below an entry": ["A; a1; 5 €; 01.01.2027\nzahlt immer spät\nüber Bernd\nB; b1; 5 €; 01.02.2027", "zahlt immer spät\nüber Bernd"],
+  "blocks": ["Name: A\nPreis: 5\nAblauf: 01.01.2027\nGerät: Fire TV\nzahlt bar\n\nName: B\nPreis: 5\nAblauf: 01.02.2027", "Gerät: Fire TV\nzahlt bar"],
+};
+for (const [name, [text, note]] of Object.entries(notes)) {
+  test(`notes: ${name}`, () => {
+    const entries = toEntries(parseList(text), defaults);
+    assert.deepEqual(entries[0].problems, []);
+    assert.equal(entries[0].entry.expiresOn, "2027-01-01");
+    assert.equal(entries[0].entry.note, note);
+    if (entries[1]) assert.equal(entries[1].entry.note, "");
+  });
+}
