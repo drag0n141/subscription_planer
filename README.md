@@ -2,8 +2,6 @@
 
 Keep track of the subscriptions you sell: who has what, when it expires, whether it is paid, and what it earns.
 
-![Subscriptions grouped by remaining time](docs/screenshots/subscriptions.svg)
-
 - **Self-hosted:** one container, SQLite storage, no external database
 - **Sign-in through your identity provider** (OIDC)
 - **Reminders through [Apprise](https://github.com/caronc/apprise-api)** with freely configurable timing and text
@@ -13,7 +11,6 @@ The interface is in German.
 
 ## Contents
 
-- [Screenshots](#screenshots)
 - [Quick start](#quick-start)
 - [Installation](#installation)
 - [Configuration](#configuration)
@@ -21,18 +18,6 @@ The interface is in German.
 - [Operation](#operation)
 - [Development](#development)
 - [Technical details](#technical-details)
-
-## Screenshots
-
-| Renewal | Revenue |
-|---|---|
-| ![Dialog for renewing a subscription](docs/screenshots/renew.svg) | ![Revenue per month](docs/screenshots/revenue.svg) |
-| **Reminder settings** | **Import** |
-| ![Reminder settings](docs/screenshots/settings.svg) | ![Import with preview](docs/screenshots/import.svg) |
-
-<p>
-  <img src="docs/screenshots/phone.svg" alt="Subscriptions on a phone in dark mode" width="280">
-</p>
 
 ## Quick start
 
@@ -154,7 +139,6 @@ Do not simply copy the live SQLite file. Use one of these instead:
 | `src/` | API, login, reminders and storage, Node.js with Express and the built-in `node:sqlite` |
 | `public/` | Interface in plain JavaScript, no build step |
 | `test/` | API, import, reminders and an end-to-end OIDC login |
-| `docs/screenshots/` | Images for this README |
 
 Run the tests with `npm test`.
 

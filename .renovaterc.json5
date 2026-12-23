@@ -1,0 +1,10 @@
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: [
+    "github>home-operations/renovate-presets#12.0.0",
+    "github>drag0n141/subscription_planer//.renovate/autoMerge.json5",
+    "github>drag0n141/subscription_planer//.renovate/groups.json5",
+    "github>drag0n141/renovate-config:pr-labels",
+    ":timezone(Europe/Berlin)",
+  ],
+}

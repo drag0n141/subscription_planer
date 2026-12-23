@@ -1,0 +1,15 @@
+services:
+  subscription-planer:
+    build: .
+    image: ghcr.io/drag0n141/subscription_planer:latest
+    container_name: subscription-planer
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    volumes:
+      - subscription_planer_data:/data
+
+volumes:
+  subscription_planer_data:

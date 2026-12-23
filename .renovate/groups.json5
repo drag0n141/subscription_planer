@@ -1,0 +1,14 @@
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  packageRules: [
+    {
+      description: "Keep Node.js in the Dockerfile and in CI on the same version",
+      groupName: "Node.js",
+      matchDatasources: ["docker", "github-releases", "node-version"],
+      matchDepNames: ["node", "public.ecr.aws/docker/library/node"],
+      group: {
+        commitMessageTopic: "{{{groupName}}} group",
+      },
+    },
+  ],
+}
