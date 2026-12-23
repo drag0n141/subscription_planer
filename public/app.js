@@ -1,0 +1,876 @@
+import { FIELDS, parseCents, parseList, toEntries } from "/import.js";
+
+const DAY = 86_400_000;
+const view = document.querySelector("#view");
+const toastBox = document.querySelector("#toast");
+const money = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
+const euro = (cents) => money.format(cents / 100);
+const priceInput = (cents) => (cents / 100).toFixed(2).replace(".", ",");
+const german = (iso) => iso.split("-").reverse().join(".");
+const days = (iso) => Math.round((Date.parse(iso) - Date.parse(state.today)) / DAY);
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const filter = { text: "", open: false };
+let state;
+let revenueYear = null;
+
+function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(props ?? {})) {
+    if (value == null || value === false) continue;
+    if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
+    else if (key === "style") Object.assign(el.style, value);
+    else if (["value", "checked", "selected", "disabled", "hidden", "required"].includes(key)) el[key] = value;
+    else el.setAttribute(key === "cls" ? "class" : key, value === true ? "" : value);
+  }
+  el.append(...children.flat(3).filter((c) => c != null && c !== false));
+  return el;
+}
+
+async function api(method, path, body) {
+  let res;
+  try {
+    res = await fetch(`/api${path}`, {
+      method,
+      headers: { "x-abo-client": "1", ...(body ? { "Content-Type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new Error("Der Server ist nicht erreichbar.");
+  }
+  if (res.status === 401) {
+    location.href = "/login";
+    return new Promise(() => {});
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Fehler ${res.status}`);
+  return data;
+}
+
+let toastTimer;
+function toast(message, action) {
+  clearTimeout(toastTimer);
+  toastBox.replaceChildren(h("span", {}, message));
+  if (action) toastBox.append(h("button", { onclick: () => { toastBox.replaceChildren(); attempt(action.run); } }, action.label));
+  toastTimer = setTimeout(() => toastBox.replaceChildren(), action ? 10_000 : 5000);
+}
+
+async function attempt(fn) {
+  try {
+    await fn();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function reload() {
+  state = await api("GET", "/state");
+  render();
+}
+
+const change = async (message, request, action) => {
+  const result = await request();
+  await reload();
+  toast(typeof message === "function" ? message(result) : message, action);
+};
+
+const customerOf = (s) => state.customers.find((c) => c.id === s.customer_id);
+const planOf = (s) => state.plans.find((p) => p.id === s.plan_id);
+const periodsOf = (s) => state.periods.filter((p) => p.subscription_id === s.id);
+
+function addMonths(iso, months) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + months, Math.min(d, last))).toISOString().slice(0, 10);
+}
+
+function whenText(n) {
+  if (n === 0) return "läuft heute ab";
+  if (n === 1) return "läuft morgen ab";
+  if (n === -1) return "seit gestern abgelaufen";
+  return n > 0 ? `noch ${n} Tage` : `seit ${-n} Tagen abgelaufen`;
+}
+
+const field = (label, input, hint) => h("label", {}, label, input, hint && h("small", {}, hint));
+const input = (name, value = "", props = {}) => h("input", { name, value: value ?? "", autocomplete: "off", ...props });
+const check = (name, label, checked = false) => h("label", { cls: "check" }, h("input", { type: "checkbox", name, checked }), label);
+const option = (value, label, selected) => h("option", { value, selected }, label);
+const values = (form) => Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, typeof v === "string" ? v.trim() : v]));
+
+function readPrice(value) {
+  const cents = parseCents(value);
+  if (cents === null) throw new Error("Der Preis ist nicht lesbar. Beispiel: 12,50");
+  return cents;
+}
+
+function openDialog(title, content, onsubmit) {
+  const problem = h("p", { cls: "problem", role: "alert" });
+  const form = h("form", { novalidate: true }, h("h1", {}, title), content, problem);
+  const dialog = h("dialog", { "aria-label": title }, form);
+  const guard = async (fn) => {
+    problem.textContent = "";
+    const buttons = [...form.querySelectorAll("button")].filter((b) => !b.disabled);
+    buttons.forEach((b) => (b.disabled = true));
+    try {
+      if ((await fn()) !== false) dialog.close();
+    } catch (e) {
+      problem.textContent = e.message;
+    } finally {
+      buttons.forEach((b) => (b.disabled = false));
+    }
+  };
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    guard(() => onsubmit?.(values(form), e.submitter));
+  });
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+  return { dialog, form, guard };
+}
+
+const cancel = () => h("button", { type: "button", cls: "plain", onclick: (e) => e.target.closest("dialog").close() }, "Abbrechen");
+
+function confirmDelete(title, text, run) {
+  openDialog(
+    title,
+    [h("p", {}, text), h("div", { cls: "actions" }, h("button", { cls: "danger" }, "Endgültig löschen"), cancel())],
+    run
+  );
+}
+
+function dayEditor(initial) {
+  const list = h("div", { cls: "days" });
+  const add = (n = 14) => {
+    const amount = h("input", { type: "number", min: 0, max: 365, value: Math.abs(n), "aria-label": "Anzahl Tage" });
+    const direction = h(
+      "select",
+      { "aria-label": "Zeitpunkt" },
+      option("before", "Tage vor Ablauf", n >= 0),
+      option("after", "Tage nach Ablauf", n < 0)
+    );
+    const row = h("div", {}, amount, direction, h("button", { type: "button", cls: "plain", onclick: () => row.remove() }, "Entfernen"));
+    list.append(row);
+  };
+  initial.forEach((d) => add(d));
+  return {
+    el: h("div", {}, list, h("button", { type: "button", cls: "plain", onclick: () => add() }, "Zeitpunkt hinzufügen")),
+    read: () =>
+      [...list.children].map((row) => {
+        const n = Number(row.querySelector("input").value);
+        if (row.querySelector("input").value === "" || !Number.isInteger(n) || n < 0 || n > 365) {
+          throw new Error("Erinnerungstage müssen ganze Zahlen von 0 bis 365 sein.");
+        }
+        return row.querySelector("select").value === "after" && n > 0 ? -n : n;
+      }),
+  };
+}
+
+function reminderFields(current) {
+  const editor = dayEditor(current?.length ? current : state.settings.days);
+  const mode = current == null ? "default" : current.length ? "own" : "none";
+  const box = h("div", { hidden: mode !== "own" }, editor.el);
+  const select = h(
+    "select",
+    { onchange: () => (box.hidden = select.value !== "own") },
+    option("default", "Wie in den Einstellungen", mode === "default"),
+    option("own", "Eigene Zeitpunkte", mode === "own"),
+    option("none", "Keine Erinnerung", mode === "none")
+  );
+  return {
+    el: h("div", { cls: "field wide" }, field("Erinnerungen", select), box),
+    read: () => (select.value === "default" ? null : select.value === "none" ? [] : editor.read()),
+  };
+}
+
+const customerFields = (c = {}) => [
+  field("Name", input("name", c.name, { required: true })),
+  field("Username", input("username", c.username)),
+  field("E-Mail", input("email", c.email, { type: "email" })),
+  field("Telefon", input("phone", c.phone, { type: "tel" })),
+];
+
+const planOptions = (selected) =>
+  state.plans.filter((p) => !p.archived || p.id === selected).map((p) => option(p.id, p.name, p.id === selected));
+
+function newSubscription(customerId) {
+  if (!state.plans.some((p) => !p.archived)) {
+    return editPlan(null, "Lege zuerst eine Abo-Art mit Standardpreis und Laufzeit an.", () => newSubscription(customerId));
+  }
+  const fresh = h("div", { cls: "new-customer", hidden: Boolean(customerId) }, customerFields());
+  const customer = h(
+    "select",
+    { name: "customerId", onchange: () => (fresh.hidden = customer.value !== "") },
+    option("", "Neuer Kunde", !customerId),
+    state.customers.map((c) => option(c.id, c.username ? `${c.name} (${c.username})` : c.name, c.id === customerId))
+  );
+  const plan = h("select", { name: "planId" }, planOptions());
+  const price = input("price", "", { inputmode: "decimal" });
+  const months = input("months", "", { type: "number", min: 1, max: 120 });
+  const starts = input("startsOn", state.today, { type: "date" });
+  const expires = input("expiresOn", "", { type: "date" });
+  const dates = () => {
+    if (starts.value && Number(months.value) > 0) expires.value = addMonths(starts.value, Number(months.value));
+  };
+  const preset = () => {
+    const p = state.plans.find((x) => x.id === Number(plan.value));
+    price.value = priceInput(p.price_cents);
+    months.value = p.months;
+    dates();
+  };
+  plan.addEventListener("change", preset);
+  months.addEventListener("input", dates);
+  starts.addEventListener("change", dates);
+  preset();
+  const reminders = reminderFields(null);
+  openDialog(
+    "Neues Abo",
+    [
+      h(
+        "div",
+        { cls: "form" },
+        h("label", { cls: "wide" }, "Kunde", customer),
+        fresh,
+        field("Abo-Art", plan),
+        field("Preis in Euro", price),
+        field("Laufzeit in Monaten", months),
+        field("Beginn", starts),
+        field("Ablaufdatum", expires),
+        check("paid", "Schon bezahlt"),
+        reminders.el,
+        h("label", { cls: "wide" }, "Notiz", h("textarea", { name: "note" }))
+      ),
+      h("div", { cls: "actions" }, h("button", { cls: "primary" }, "Abo anlegen"), cancel()),
+    ],
+    (v) =>
+      change("Abo angelegt", () =>
+        api("POST", "/subscriptions", {
+          customerId: Number(v.customerId) || null,
+          customer: { name: v.name, username: v.username, email: v.email, phone: v.phone },
+          planId: Number(v.planId),
+          priceCents: readPrice(v.price),
+          months: Number(v.months),
+          startsOn: v.startsOn,
+          expiresOn: v.expiresOn,
+          paid: v.paid === "on",
+          note: v.note,
+          reminderDays: reminders.read(),
+        })
+      )
+  );
+}
+
+function renew(s) {
+  const expired = days(s.expires_on) < 0;
+  const expires = input("expiresOn", addMonths(s.expires_on, s.months), { type: "date" });
+  const base = h(
+    "select",
+    { name: "base", onchange: () => (expires.value = addMonths(base.value === "today" ? state.today : s.expires_on, s.months)) },
+    option("expiry", `Ablaufdatum (${german(s.expires_on)})`),
+    option("today", `Heute (${german(state.today)})`)
+  );
+  openDialog(
+    `${customerOf(s).name}: ${planOf(s).name} verlängern`,
+    [
+      h(
+        "div",
+        { cls: "form" },
+        expired && h("label", { cls: "wide" }, "Verlängern ab", base),
+        field("Neues Ablaufdatum", expires, `Laufzeit: ${count(s.months, "Monat", "Monate")}`),
+        field("Preis in Euro", input("price", priceInput(s.price_cents), { inputmode: "decimal" }))
+      ),
+      h(
+        "div",
+        { cls: "actions" },
+        h("button", { cls: "primary", value: "paid" }, "Verlängern, bezahlt"),
+        h("button", { value: "open" }, "Verlängern, noch offen"),
+        cancel()
+      ),
+    ],
+    (v, button) =>
+      change(
+        (r) => `Verlängert bis ${german(r.expiresOn)}`,
+        () =>
+          api("POST", `/subscriptions/${s.id}/renew`, {
+            expectedExpiry: s.expires_on,
+            fromToday: v.base === "today",
+            expiresOn: v.expiresOn,
+            priceCents: readPrice(v.price),
+            paid: button?.value !== "open",
+          }),
+        { label: "Rückgängig", run: () => change("Verlängerung zurückgenommen", () => api("POST", `/subscriptions/${s.id}/undo-renewal`)) }
+      )
+  );
+}
+
+function periodTable(s) {
+  const periods = periodsOf(s);
+  return h(
+    "div",
+    { cls: "table" },
+    h(
+      "table",
+      {},
+      h("thead", {}, h("tr", {}, h("th", {}, "Zeitraum"), h("th", { cls: "num" }, "Betrag"), h("th", {}, "Zahlung"))),
+      h(
+        "tbody",
+        {},
+        periods.map((p) =>
+          h(
+            "tr",
+            {},
+            h("td", {}, p.from_on ? `${german(p.from_on)} bis ${german(p.to_on)}` : `bis ${german(p.to_on)}`),
+            h("td", { cls: "num" }, euro(p.amount_cents)),
+            h("td", {}, h("button", { type: "button", onclick: (e) => { e.target.closest("dialog").close(); editPayment(s, p); } }, p.paid ? (p.paid_on ? `Bezahlt am ${german(p.paid_on)}` : "Bezahlt") : "Offen"))
+          )
+        )
+      )
+    )
+  );
+}
+
+function editPayment(s, p) {
+  openDialog(
+    `Zahlung von ${customerOf(s).name}`,
+    [
+      h(
+        "div",
+        { cls: "form" },
+        field("Betrag in Euro", input("amount", priceInput(p.amount_cents), { inputmode: "decimal" })),
+        field("Bezahlt am", input("paidOn", p.paid_on ?? state.today, { type: "date" }))
+      ),
+      h(
+        "div",
+        { cls: "actions" },
+        h("button", { cls: "primary", value: "paid" }, "Als bezahlt speichern"),
+        h("button", { value: "open" }, "Als offen speichern"),
+        cancel()
+      ),
+    ],
+    (v, button) => {
+      const paid = button?.value !== "open";
+      return change(paid ? "Als bezahlt gespeichert" : "Als offen gespeichert", () =>
+        api("PUT", `/periods/${p.id}/payment`, { paid, paidOn: v.paidOn, amountCents: readPrice(v.amount) })
+      );
+    }
+  );
+}
+
+function editSubscription(s) {
+  const c = customerOf(s);
+  const reminders = reminderFields(s.reminder_days);
+  const { dialog } = openDialog(
+    `${c.name}: ${planOf(s).name}`,
+    [
+      h(
+        "div",
+        { cls: "form" },
+        field("Abo-Art", h("select", { name: "planId" }, planOptions(s.plan_id))),
+        field("Preis in Euro", input("price", priceInput(s.price_cents), { inputmode: "decimal" }), "Gilt ab der nächsten Verlängerung"),
+        field("Ablaufdatum", input("expiresOn", s.expires_on, { type: "date" })),
+        field("Laufzeit in Monaten", input("months", s.months, { type: "number", min: 1, max: 120 })),
+        reminders.el,
+        h("label", { cls: "wide" }, "Notiz", h("textarea", { name: "note", value: s.note })),
+        h("div", { cls: "wide" }, check("ended", "Abo ist beendet (keine Erinnerungen mehr)", Boolean(s.ended)))
+      ),
+      h("h2", {}, "Zeiträume und Zahlungen"),
+      periodTable(s),
+      h(
+        "div",
+        { cls: "actions" },
+        h("button", { cls: "primary" }, "Änderungen speichern"),
+        cancel(),
+        h("button", { type: "button", cls: "plain push", onclick: () => { dialog.close(); editCustomer(c); } }, "Kunde öffnen"),
+        h(
+          "button",
+          {
+            type: "button",
+            cls: "plain danger",
+            onclick: () => {
+              dialog.close();
+              confirmDelete("Abo löschen?", `Das Abo von ${c.name} und alle zugehörigen Zahlungen verschwinden auch aus den Einnahmen. Wenn es nur ausläuft, markiere es besser als beendet.`, () =>
+                change("Abo gelöscht", () => api("DELETE", `/subscriptions/${s.id}`))
+              );
+            },
+          },
+          "Löschen"
+        )
+      ),
+    ],
+    (v) =>
+      change("Änderungen gespeichert", () =>
+        api("PUT", `/subscriptions/${s.id}`, {
+          planId: Number(v.planId),
+          priceCents: readPrice(v.price),
+          months: Number(v.months),
+          expiresOn: v.expiresOn,
+          ended: v.ended === "on",
+          note: v.note,
+          reminderDays: reminders.read(),
+        })
+      )
+  );
+}
+
+function editCustomer(c) {
+  const subs = c ? state.subscriptions.filter((s) => s.customer_id === c.id) : [];
+  const { dialog } = openDialog(
+    c ? c.name : "Neuer Kunde",
+    [
+      h("div", { cls: "form" }, customerFields(c), h("label", { cls: "wide" }, "Notiz", h("textarea", { name: "note", value: c?.note ?? "" }))),
+      subs.length > 0 && [
+        h("h2", {}, "Abos"),
+        h(
+          "ul",
+          {},
+          subs.map((s) =>
+            h(
+              "li",
+              {},
+              h("button", { type: "button", cls: "link", onclick: () => { dialog.close(); editSubscription(s); } }, planOf(s).name),
+              s.ended ? ", beendet" : `, ${whenText(days(s.expires_on))} (${german(s.expires_on)})`
+            )
+          )
+        ),
+      ],
+      h(
+        "div",
+        { cls: "actions" },
+        h("button", { cls: "primary" }, c ? "Änderungen speichern" : "Kunde anlegen"),
+        cancel(),
+        c && h("button", { type: "button", cls: "plain push", onclick: () => { dialog.close(); newSubscription(c.id); } }, "Neues Abo"),
+        c &&
+          h(
+            "button",
+            {
+              type: "button",
+              cls: "plain danger",
+              onclick: () => {
+                dialog.close();
+                confirmDelete(`${c.name} löschen?`, `Damit verschwinden auch ${count(subs.length, "Abo", "Abos")} und alle Zahlungen dieses Kunden, auch aus den Einnahmen.`, () =>
+                  change("Kunde gelöscht", () => api("DELETE", `/customers/${c.id}`))
+                );
+              },
+            },
+            "Löschen"
+          )
+      ),
+    ],
+    (v) =>
+      change(c ? "Änderungen gespeichert" : "Kunde angelegt", () => (c ? api("PUT", `/customers/${c.id}`, v) : api("POST", "/customers", v)))
+  );
+}
+
+function editPlan(p, intro, after) {
+  const used = p && state.subscriptions.some((s) => s.plan_id === p.id);
+  const { guard } = openDialog(
+    p ? p.name : "Neue Abo-Art",
+    [
+      intro && h("p", {}, intro),
+      h(
+        "div",
+        { cls: "form" },
+        h("label", { cls: "wide" }, "Bezeichnung", input("name", p?.name)),
+        field("Standardpreis in Euro", input("price", p ? priceInput(p.price_cents) : "", { inputmode: "decimal" }), p && "Bestehende Abos behalten ihren Preis"),
+        field("Laufzeit in Monaten", input("months", p?.months ?? 12, { type: "number", min: 1, max: 120 })),
+        p && h("div", { cls: "wide" }, check("archived", "Bei neuen Abos ausblenden", Boolean(p.archived)))
+      ),
+      h(
+        "div",
+        { cls: "actions" },
+        h("button", { cls: "primary" }, p ? "Änderungen speichern" : "Abo-Art anlegen"),
+        cancel(),
+        p && !used &&
+          h("button", { type: "button", cls: "plain danger push", onclick: () => guard(() => change("Abo-Art gelöscht", () => api("DELETE", `/plans/${p.id}`))) }, "Löschen")
+      ),
+    ],
+    async (v) => {
+      const body = { name: v.name, priceCents: readPrice(v.price), months: Number(v.months), archived: v.archived === "on" };
+      await change(p ? "Änderungen gespeichert" : "Abo-Art angelegt", () => (p ? api("PUT", `/plans/${p.id}`, body) : api("POST", "/plans", body)));
+      if (after) setTimeout(after);
+    }
+  );
+}
+
+function subscriptionRow(s, scale) {
+  const c = customerOf(s);
+  const left = days(s.expires_on);
+  const open = periodsOf(s).filter((p) => !p.paid);
+  const marks = s.reminder_days ?? state.settings.days;
+  const tone = left < 0 ? "red" : left <= 7 ? "amber" : "";
+  return h(
+    "li",
+    { cls: "row" },
+    h(
+      "div",
+      { cls: "who" },
+      h("button", { cls: "link", onclick: () => editSubscription(s) }, c.name),
+      h("small", {}, [planOf(s).name, c.username].filter(Boolean).join(", "))
+    ),
+    s.ended
+      ? h("div")
+      : h(
+          "div",
+          { cls: left < 0 ? "track over" : "track", "aria-hidden": "true" },
+          left >= 0 && h("i", { cls: left <= 7 ? "soon" : "", style: { width: `${Math.min(100, (left / scale) * 100)}%` } }),
+          left >= 0 && marks.filter((d) => d > 0 && d < scale).map((d) => h("b", { style: { left: `${(d / scale) * 100}%` } }))
+        ),
+    h("div", { cls: "when" }, h("span", { cls: s.ended ? "" : tone }, s.ended ? "beendet" : whenText(left)), h("small", {}, german(s.expires_on))),
+    h(
+      "div",
+      { cls: "money" },
+      h("div", {}, euro(s.price_cents)),
+      open.length
+        ? h("button", { cls: "amber", onclick: () => editPayment(s, open[open.length - 1]) }, `${euro(open.reduce((sum, p) => sum + p.amount_cents, 0))} offen`)
+        : h("small", {}, "bezahlt")
+    ),
+    h("div", { cls: "go" }, h("button", { onclick: () => renew(s), "aria-label": `${c.name}, ${planOf(s).name} verlängern` }, "Verlängern"))
+  );
+}
+
+function subscriptionList() {
+  const query = filter.text.toLowerCase();
+  const matches = state.subscriptions.filter((s) => {
+    const c = customerOf(s);
+    const haystack = [c.name, c.username, c.email, c.phone, planOf(s).name].join(" ").toLowerCase();
+    return haystack.includes(query) && (!filter.open || periodsOf(s).some((p) => !p.paid));
+  });
+  if (!matches.length) return h("div", { cls: "empty" }, h("p", {}, "Kein Abo passt zu dieser Suche."));
+  const scale = Math.max(60, ...state.settings.days.map((d) => d * 2));
+  const active = matches.filter((s) => !s.ended);
+  const groups = [
+    ["Abgelaufen", (n) => n < 0],
+    ["In den nächsten 7 Tagen", (n) => n >= 0 && n <= 7],
+    ["In den nächsten 30 Tagen", (n) => n > 7 && n <= 30],
+    ["Später", (n) => n > 30],
+  ];
+  const ended = matches.filter((s) => s.ended);
+  const rows = (items) => h("ul", { cls: "rows" }, items.map((s) => subscriptionRow(s, scale)));
+  const marks = [0, ...new Set(state.settings.days.filter((d) => d > scale * 0.2 && d < scale * 0.8))].sort((a, b) => a - b);
+  return h(
+    "div",
+    {},
+    active.length > 0 &&
+      h(
+        "div",
+        { cls: "runway", "aria-hidden": "true" },
+        h("div", { cls: "scale" }, marks.map((d) => h("span", { style: { left: `${(d / scale) * 100}%` } }, d ? String(d) : "heute")), h("span", { style: { left: "100%" } }, `${scale} Tage`))
+      ),
+    groups.map(([title, test]) => {
+      const items = active.filter((s) => test(days(s.expires_on)));
+      return items.length > 0 && h("section", {}, h("h2", {}, title), rows(items));
+    }),
+    ended.length > 0 && h("details", {}, h("summary", {}, h("h2", { style: { display: "inline-block" } }, `Beendet (${ended.length})`)), rows(ended))
+  );
+}
+
+function subscriptionsView() {
+  const active = state.subscriptions.filter((s) => !s.ended);
+  const expired = active.filter((s) => days(s.expires_on) < 0).length;
+  const soon = active.filter((s) => days(s.expires_on) >= 0 && days(s.expires_on) <= 30).length;
+  const open = state.periods.filter((p) => !p.paid).reduce((sum, p) => sum + p.amount_cents, 0);
+  if (!state.subscriptions.length) {
+    return [
+      h("div", { cls: "head" }, h("h1", {}, "Noch keine Abos")),
+      h(
+        "div",
+        { cls: "empty" },
+        h("p", {}, "Übernimm deine bisherige Liste oder lege das erste Abo von Hand an."),
+        h("div", { cls: "actions" }, h("a", { cls: "button primary", href: "#import" }, "Liste importieren"), h("button", { onclick: () => newSubscription() }, "Neues Abo"))
+      ),
+    ];
+  }
+  const list = h("div", {}, subscriptionList());
+  const update = () => list.replaceChildren(subscriptionList());
+  const headline = expired || soon
+    ? [expired && `${expired} abgelaufen`, soon && `${soon} ${soon === 1 ? "läuft" : "laufen"} in 30 Tagen ab`].filter(Boolean).join(", ")
+    : "In den nächsten 30 Tagen läuft nichts ab";
+  return [
+    h(
+      "div",
+      { cls: "head" },
+      h("div", {}, h("h1", {}, headline), h("p", { cls: "soft" }, `${count(active.length, "aktives Abo", "aktive Abos")}, ${open ? `${euro(open)} offen` : "alles bezahlt"}`)),
+      h("button", { cls: "primary", onclick: () => newSubscription() }, "Neues Abo")
+    ),
+    h(
+      "div",
+      { cls: "filters" },
+      h("input", { type: "search", placeholder: "Name, Username, E-Mail oder Abo-Art", "aria-label": "Abos durchsuchen", value: filter.text, oninput: (e) => { filter.text = e.target.value; update(); } }),
+      h("label", { cls: "check" }, h("input", { type: "checkbox", checked: filter.open, onchange: (e) => { filter.open = e.target.checked; update(); } }), "Nur offene Zahlungen")
+    ),
+    list,
+  ];
+}
+
+function customersView() {
+  return [
+    h("div", { cls: "head" }, h("h1", {}, "Kunden"), h("button", { cls: "primary", onclick: () => editCustomer(null) }, "Neuer Kunde")),
+    state.customers.length
+      ? h(
+          "div",
+          { cls: "table", style: { marginTop: "1.5rem" } },
+          h(
+            "table",
+            {},
+            h("thead", {}, h("tr", {}, ["Name", "Username", "E-Mail", "Telefon", "Abos"].map((t) => h("th", {}, t)))),
+            h(
+              "tbody",
+              {},
+              state.customers.map((c) =>
+                h(
+                  "tr",
+                  {},
+                  h("td", {}, h("button", { cls: "link", onclick: () => editCustomer(c) }, c.name)),
+                  h("td", {}, c.username),
+                  h("td", {}, c.email && h("a", { href: `mailto:${c.email}` }, c.email)),
+                  h("td", {}, c.phone && h("a", { href: `tel:${c.phone.replace(/[^\d+]/g, "")}` }, c.phone)),
+                  h("td", {}, String(state.subscriptions.filter((s) => s.customer_id === c.id && !s.ended).length))
+                )
+              )
+            )
+          )
+        )
+      : h("div", { cls: "empty" }, h("p", {}, "Kunden entstehen beim Anlegen eines Abos oder beim Import."), h("a", { href: "#import" }, "Liste importieren")),
+  ];
+}
+
+function revenueView() {
+  const paid = state.periods.filter((p) => p.paid && p.paid_on);
+  const undated = state.periods.filter((p) => p.paid && !p.paid_on);
+  const current = state.today.slice(0, 4);
+  const years = [...new Set([current, ...paid.map((p) => p.paid_on.slice(0, 4))])].sort().reverse();
+  const year = years.includes(revenueYear) ? revenueYear : current;
+  const sum = (prefix) => paid.filter((p) => p.paid_on.startsWith(prefix)).reduce((t, p) => t + p.amount_cents, 0);
+  const months = Array.from({ length: 12 }, (_, i) => ({
+    label: new Date(2000, i, 1).toLocaleDateString("de-DE", { month: "long" }),
+    cents: sum(`${year}-${String(i + 1).padStart(2, "0")}`),
+  }));
+  const max = Math.max(1, ...months.map((m) => m.cents));
+  const open = state.periods.filter((p) => !p.paid).reduce((t, p) => t + p.amount_cents, 0);
+  return [
+    h(
+      "div",
+      { cls: "head" },
+      h("div", {}, h("h1", {}, `${euro(sum(year))} im Jahr ${year}`), h("p", { cls: "soft" }, `Gezählt wird das Datum der Zahlung. ${open ? `${euro(open)} sind noch offen.` : "Es ist nichts offen."}`)),
+      years.length > 1 && field("Jahr", h("select", { onchange: (e) => { revenueYear = e.target.value; render(); } }, years.map((y) => option(y, y, y === year))))
+    ),
+    undated.length > 0 && h("p", {}, `${count(undated.length, "importierter Zeitraum ist", "importierte Zeiträume sind")} bezahlt, aber ohne Zahlungsdatum. Diese ${euro(undated.reduce((t, p) => t + p.amount_cents, 0))} zählen hier nicht mit.`),
+    h(
+      "div",
+      { cls: "table", style: { marginTop: "1.5rem" } },
+      h(
+        "table",
+        {},
+        h("thead", {}, h("tr", {}, h("th", {}, "Monat"), h("th", { cls: "bar" }), h("th", { cls: "num" }, "Einnahmen"))),
+        h("tbody", {}, months.map((m) => h("tr", {}, h("td", {}, m.label), h("td", { cls: "bar" }, h("i", { style: { width: `${(m.cents / max) * 100}%` } })), h("td", { cls: "num" }, m.cents ? euro(m.cents) : h("span", { cls: "soft" }, euro(0)))))),
+        h("tfoot", {}, h("tr", {}, h("td", {}, "Gesamt"), h("td"), h("td", { cls: "num" }, euro(sum(year)))))
+      )
+    ),
+    years.length > 1 && [
+      h("h2", {}, "Alle Jahre"),
+      h("div", { cls: "table" }, h("table", {}, h("tbody", {}, years.map((y) => h("tr", {}, h("td", {}, y), h("td", { cls: "num" }, euro(sum(y))))))))
+    ],
+  ];
+}
+
+function settingsView() {
+  const s = state.settings;
+  const editor = dayEditor(s.days);
+  const problem = h("p", { cls: "problem", role: "alert" });
+  const save = async () => {
+    const v = values(form);
+    await api("PUT", "/settings", { ...v, enabled: v.enabled === "on", days: editor.read() });
+  };
+  const guard = async (fn) => {
+    problem.textContent = "";
+    try {
+      await fn();
+    } catch (e) {
+      problem.textContent = e.message;
+    }
+  };
+  const form = h(
+    "form",
+    { cls: "form", novalidate: true, onsubmit: (e) => { e.preventDefault(); guard(() => change("Einstellungen gespeichert", save)); } },
+    h("div", { cls: "wide" }, check("enabled", "Erinnerungen automatisch senden", s.enabled)),
+    h("fieldset", { cls: "wide" }, h("legend", {}, "Zeitpunkte"), editor.el, h("p", { cls: "soft" }, "0 Tage bedeutet am Ablauftag. Für einzelne Abos kannst du im Abo eigene Zeitpunkte festlegen.")),
+    field("Senden ab", input("time", s.time, { type: "time" })),
+    field("Mehrere fällige Abos", h("select", { name: "mode" }, option("single", "Eine Nachricht je Abo", s.mode === "single"), option("digest", "Eine gemeinsame Nachricht", s.mode === "digest"))),
+    h("label", { cls: "wide" }, "Titel", input("title", s.title)),
+    h("label", { cls: "wide" }, "Text", h("textarea", { name: "body", value: s.body })),
+    h("p", { cls: "wide soft" }, "Platzhalter: ", ["name", "username", "email", "telefon", "abo", "preis", "ablauf", "tage", "wann"].map((k, i) => [i ? ", " : "", h("code", {}, `{${k}}`)]), ". {wann} ergibt zum Beispiel „läuft in 7 Tagen ab“ oder „ist seit 3 Tagen abgelaufen“."),
+    h(
+      "label",
+      { cls: "wide" },
+      "Apprise-Adresse",
+      input("appriseUrl", s.appriseUrl, { type: "url", placeholder: state.appriseDefault }),
+      h("small", {}, state.appriseDefault ? "Leer lassen, um die Adresse aus der Server-Konfiguration zu verwenden." : "Zum Beispiel http://apprise:8000/notify/apprise")
+    ),
+    field("Tag", input("appriseTag", s.appriseTag), "Optional, wählt Ziele aus der Apprise-Konfiguration aus"),
+    field("Direkte Ziele", input("appriseTargets", s.appriseTargets), "Optional, Apprise-URLs mit Komma getrennt. Die Adresse muss dann auf /notify/ enden."),
+    h("div", { cls: "wide" }, problem),
+    h(
+      "div",
+      { cls: "actions wide" },
+      h("button", { cls: "primary" }, "Einstellungen speichern"),
+      h("button", { type: "button", onclick: () => guard(async () => { await save(); await change("Testnachricht gesendet", () => api("POST", "/reminders/test")); }) }, "Speichern und testen"),
+      h("button", { type: "button", cls: "plain", onclick: () => guard(async () => { await save(); await change((r) => (r.sent ? `${count(r.sent, "Abo", "Abos")} gemeldet` : "Gerade ist keine Erinnerung fällig"), () => api("POST", "/reminders/run")); }) }, "Speichern und Fällige jetzt senden")
+    )
+  );
+  return [
+    h("h1", {}, "Einstellungen"),
+    h("h2", {}, "Erinnerungen"),
+    h("section", { cls: "block" }, form),
+    state.messages.length > 0 && [
+      h("h2", {}, "Zuletzt gesendet"),
+      h(
+        "div",
+        { cls: "table" },
+        h("table", {}, h("tbody", {}, state.messages.map((m) => h("tr", {}, h("td", {}, new Date(m.sent_at).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" })), h("td", {}, m.title), h("td", { cls: m.error ? "red" : "soft" }, m.error ?? "gesendet")))))
+      ),
+    ],
+    h("div", { cls: "head", style: { alignItems: "end" } }, h("h2", {}, "Abo-Arten"), h("button", { onclick: () => editPlan(null) }, "Neue Abo-Art")),
+    state.plans.length > 0 &&
+      h(
+        "div",
+        { cls: "table", style: { marginTop: "0.5rem" } },
+        h(
+          "table",
+          {},
+          h("thead", {}, h("tr", {}, h("th", {}, "Bezeichnung"), h("th", {}, "Laufzeit"), h("th", { cls: "num" }, "Standardpreis"))),
+          h("tbody", {}, state.plans.map((p) => h("tr", {}, h("td", {}, h("button", { cls: "link", onclick: () => editPlan(p) }, p.name), p.archived ? h("span", { cls: "soft" }, " (ausgeblendet)") : null), h("td", {}, count(p.months, "Monat", "Monate")), h("td", { cls: "num" }, euro(p.price_cents)))))
+        )
+      ),
+    h("h2", {}, "Bisherige Liste"),
+    h("p", {}, h("a", { href: "#import" }, "Liste aus Text oder Datei importieren")),
+  ];
+}
+
+function importView() {
+  let parsed = { rows: [], mapping: [] };
+  const plan = input("plan", state.plans.find((p) => !p.archived)?.name ?? "", { oninput: () => preview() });
+  const months = input("months", state.plans.find((p) => !p.archived)?.months ?? 12, { type: "number", min: 1, max: 120, oninput: () => preview() });
+  const paid = h("select", {}, option("paid", "Schon bezahlt"), option("open", "Noch offen"));
+  const result = h("div");
+  const area = h("textarea", { rows: 8, "aria-label": "Liste", placeholder: "Name; Username; E-Mail; Telefon; Preis; Ablaufdatum", oninput: () => read() });
+  const file = h("input", { type: "file", accept: ".txt,.csv,.tsv,.md,text/*", onchange: async () => { if (file.files[0]) { area.value = await file.files[0].text(); read(); } } });
+  const read = () => {
+    parsed = parseList(area.value);
+    preview();
+  };
+  const entries = () => toEntries(parsed, { plan: plan.value.trim(), months: Number(months.value), plans: state.plans });
+  const preview = () => {
+    if (!parsed.rows.length) return result.replaceChildren();
+    const list = entries();
+    const good = list.filter((e) => !e.problems.length).map((e) => e.entry);
+    const bad = list.length - good.length;
+    result.replaceChildren(
+      h("h2", {}, "Vorschau"),
+      h("p", {}, "Prüfe, ob jede Spalte richtig zugeordnet ist."),
+      h(
+        "div",
+        { cls: "table" },
+        h(
+          "table",
+          {},
+          h(
+            "thead",
+            {},
+            h(
+              "tr",
+              {},
+              h("th", { style: { minWidth: "11rem" } }, "Ergebnis"),
+              parsed.mapping.map((m, i) =>
+                h(
+                  "td",
+                  {},
+                  h(
+                    "select",
+                    {
+                      "aria-label": `Spalte ${i + 1}`,
+                      onchange: (e) => {
+                        const chosen = e.target.value;
+                        parsed.mapping = parsed.mapping.map((x, j) => (j === i ? chosen : x === chosen ? "" : x));
+                        preview();
+                      },
+                    },
+                    option("", "Ignorieren", !m),
+                    Object.entries(FIELDS).map(([k, label]) => option(k, label, k === m))
+                  )
+                )
+              )
+            )
+          ),
+          h("tbody", {}, parsed.rows.map((row, i) => h("tr", {}, h("td", { cls: list[i].problems.length ? "red" : "soft" }, list[i].problems.join(", ") || `in Ordnung, ${count(list[i].entry.months, "Monat", "Monate")}`), row.map((c) => h("td", {}, c)))))
+        )
+      ),
+      bad > 0 && h("p", { cls: "red" }, `${count(bad, "Zeile wird", "Zeilen werden")} nicht importiert. Du kannst sie oben im Text korrigieren.`),
+      h(
+        "div",
+        { cls: "actions", style: { marginTop: "1rem" } },
+        h(
+          "button",
+          {
+            cls: "primary",
+            disabled: !good.length,
+            onclick: (e) =>
+              attempt(async () => {
+                e.target.disabled = true;
+                try {
+                  const r = await api("POST", "/import", { rows: good, paid: paid.value === "paid" });
+                  location.hash = "#abos";
+                  await reload();
+                  toast(`${count(r.added, "Abo", "Abos")} importiert${r.skipped ? `, ${r.skipped} schon vorhanden` : ""}`);
+                } finally {
+                  e.target.disabled = false;
+                }
+              }),
+          },
+          `${count(good.length, "Abo", "Abos")} importieren`
+        )
+      )
+    );
+  };
+  return [
+    h("h1", {}, "Liste importieren"),
+    h("p", {}, "Füge deine Notiz ein oder wähle die Datei. Zeilen mit Semikolon, Komma, Tabulator oder senkrechtem Strich werden erkannt, ebenso Blöcke wie „Name: …“ mit einer Angabe pro Zeile."),
+    h(
+      "div",
+      { cls: "form", style: { marginTop: "1.5rem" } },
+      h("div", { cls: "wide" }, area),
+      h("label", { cls: "wide" }, "Oder Datei wählen", file),
+      field("Abo-Art", plan, "Für Zeilen ohne eigene Abo-Art. Neue Arten werden angelegt."),
+      field("Laufzeit in Monaten", months, "Für Verlängerungen, wenn sie sich nicht aus der Abo-Art ergibt"),
+      field("Laufende Zeiträume sind", paid, "Bezahlte zählen ohne Zahlungsdatum nicht in die Einnahmen")
+    ),
+    result,
+  ];
+}
+
+const VIEWS = { abos: subscriptionsView, kunden: customersView, einnahmen: revenueView, einstellungen: settingsView, import: importView };
+
+function render() {
+  const name = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "abos";
+  view.replaceChildren(...[VIEWS[name]()].flat(3).filter((n) => n != null && n !== false));
+  for (const a of document.querySelectorAll("nav a")) {
+    const active = a.hash === `#${name === "import" ? "einstellungen" : name}`;
+    if (active) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+  document.querySelector("#account").replaceChildren(
+    ...(state.authDisabled
+      ? []
+      : [h("span", {}, state.user.name), h("button", { cls: "plain", onclick: () => attempt(async () => { await api("POST", "/auth/logout"); location.href = "/login?loggedout=1"; }) }, "Abmelden")])
+  );
+}
+
+window.addEventListener("hashchange", () => {
+  if (!state) return;
+  render();
+  scrollTo(0, 0);
+});
+document.addEventListener("visibilitychange", () => {
+  const typing = document.querySelector("dialog[open]") || ["#einstellungen", "#import"].includes(location.hash);
+  if (!document.hidden && state && !typing && document.activeElement?.type !== "search") attempt(reload);
+});
+
+reload().catch((e) => view.replaceChildren(h("p", { cls: "problem", role: "alert" }, e.message)));
