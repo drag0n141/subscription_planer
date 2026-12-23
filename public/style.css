@@ -165,7 +165,31 @@ dialog .actions { margin-top: 1.25rem; }
 #toast:empty { display: none; }
 #toast button { color: inherit; border-color: transparent; text-decoration: underline; text-underline-offset: 3px; }
 
-.login main { min-height: 90dvh; display: grid; align-content: center; justify-items: start; gap: 1rem; max-width: 24rem; }
+.login { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(22rem, 1fr); background: var(--panel); }
+.login main {
+  width: 100%; max-width: 27rem; margin: auto; padding: 2rem; display: grid; justify-items: start; gap: 0.5rem;
+}
+.login img { margin-bottom: 1rem; }
+.login h1 { font-size: 2.25rem; }
+.login .button { width: 100%; min-height: 3.25rem; margin-top: 1.5rem; font-size: 1.0625rem; }
+.login-note { width: 100%; max-width: none; margin: 1rem 0 0; padding: 0.75rem 1rem; border-radius: 6px; background: var(--bg); }
+.login-bars {
+  --edge: light-dark(#23408f, #0c1222);
+  background: var(--edge); display: grid; align-content: space-evenly; padding: 3rem 0 3rem 3rem; overflow: hidden;
+}
+.login-bars i { position: relative; height: clamp(0.6rem, 2.6dvh, 1.6rem); background: rgb(255 255 255 / 0.1); }
+.login-bars i::before {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: var(--w); background: #a9baf0; transform-origin: left;
+  animation: run 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--i) * 45ms) backwards;
+}
+.login-bars .soon::before { background: #f2b85a; }
+.login-bars .over { background: repeating-linear-gradient(135deg, #ff93a2 0 4px, transparent 4px 11px); }
+.login-bars i::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(var(--edge), var(--edge)) 12% 0 / 3px 100% no-repeat, linear-gradient(var(--edge), var(--edge)) 50% 0 / 3px 100% no-repeat;
+}
+@keyframes run { from { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .login-bars i::before { animation: none; } }
 
 @media (max-width: 62rem) {
   .runway { display: none; }
@@ -186,4 +210,15 @@ dialog .actions { margin-top: 1.25rem; }
   .filters input[type="search"], .filters > select, .sort { flex: 1 1 100%; max-width: none; }
   .sort select { flex: 1; }
   th, td { padding: 0.6rem 0.75rem; }
+}
+@media (max-width: 52rem) {
+  .login { grid-template-columns: minmax(0, 1fr); grid-template-rows: 34dvh 1fr; }
+  .login main { margin: 0 auto; padding: 2rem 1.5rem; align-content: start; }
+  .login-bars { padding: 1.5rem 0 1.5rem 1.5rem; }
+  .login-bars i { height: clamp(0.35rem, 1.5dvh, 0.8rem); }
+}
+@media (max-width: 52rem) and (max-height: 32rem) {
+  .login { grid-template-rows: 1fr; }
+  .login main { align-content: center; }
+  .login-bars { display: none; }
 }
