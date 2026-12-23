@@ -547,7 +547,8 @@ function subscriptionRow(s, scale) {
       "div",
       { cls: "who" },
       h("button", { cls: "link", onclick: () => editSubscription(s) }, c.name),
-      h("small", {}, [planOf(s).name, s.username].filter(Boolean).join(", "))
+      h("small", {}, [planOf(s).name, s.username].filter(Boolean).join(", ")),
+      s.note && h("small", { cls: "note", title: s.note }, s.note.replace(/\s*\n\s*/g, ", "))
     ),
     s.ended
       ? h("div")
@@ -585,6 +586,7 @@ function subscriptionList() {
       left: days(s.expires_on),
       ended: s.ended,
       open: periodsOf(s).some((p) => !p.paid),
+      note: s.note,
     };
   });
   const matches = filterSubscriptions(items, filter).map((i) => i.subscription);
@@ -669,7 +671,7 @@ function subscriptionsView() {
     h(
       "div",
       { cls: "filters" },
-      h("input", { type: "search", placeholder: "Name, Username, E-Mail oder Abo-Art", "aria-label": "Abos durchsuchen", value: filter.text, oninput: (e) => update({ text: e.target.value }) }),
+      h("input", { type: "search", placeholder: "Name, Username, Abo-Art oder Notiz", "aria-label": "Abos durchsuchen", value: filter.text, oninput: (e) => update({ text: e.target.value }) }),
       choices("status", "Laufzeit", Object.entries(STATUS)),
       state.plans.length > 1 && choices("plan", "Abo-Art", [["", "Alle Abo-Arten"], ...state.plans.map((p) => [String(p.id), p.name])]),
       h("label", { cls: "sort" }, "Sortieren nach", choices("sort", "Sortieren nach", Object.entries(SORT))),
@@ -897,7 +899,7 @@ function importView() {
                       "aria-label": `Spalte ${i + 1}`,
                       onchange: (e) => {
                         const chosen = e.target.value;
-                        parsed.mapping = parsed.mapping.map((x, j) => (j === i ? chosen : x === chosen ? "" : x));
+                        parsed.mapping = parsed.mapping.map((x, j) => (j === i ? chosen : x === chosen && chosen !== "note" ? "" : x));
                         preview();
                       },
                     },
@@ -908,10 +910,10 @@ function importView() {
               )
             )
           ),
-          h("tbody", {}, parsed.rows.map((row, i) => h("tr", {}, h("td", { cls: list[i].problems.length ? "red" : "soft" }, list[i].problems.join(", ") || `in Ordnung, ${count(list[i].entry.months, "Monat", "Monate")}`), row.map((c) => h("td", {}, c)))))
+          h("tbody", {}, parsed.rows.map((row, i) => h("tr", {}, h("td", { cls: list[i].problems.length ? "red" : "soft" }, list[i].problems.join(", ") || `in Ordnung, ${count(list[i].entry.months, "Monat", "Monate")}`), row.map((c) => h("td", { style: { whiteSpace: "pre-line" } }, c)))))
         )
       ),
-      bad > 0 && h("p", { cls: "red" }, `${count(bad, "Zeile wird", "Zeilen werden")} nicht importiert. Du kannst sie oben im Text korrigieren.`),
+      bad > 0 ? h("p", { cls: "red" }, `${count(bad, "Zeile wird", "Zeilen werden")} nicht importiert. Du kannst sie oben im Text korrigieren.`) : "",
       h(
         "div",
         { cls: "actions", style: { marginTop: "1rem" } },
@@ -927,7 +929,7 @@ function importView() {
                   const r = await api("POST", "/import", { rows: good, paid: paid.value === "paid" });
                   location.hash = "#abos";
                   await reload();
-                  toast(`${count(r.added, "Abo", "Abos")} importiert${r.skipped ? `, ${r.skipped} schon vorhanden` : ""}`);
+                  toast(`${count(r.added, "Abo", "Abos")} importiert${r.updated ? `, bei ${r.updated} die Notiz ergänzt` : ""}${r.skipped ? `, ${r.skipped} schon vorhanden` : ""}`);
                 } finally {
                   e.target.disabled = false;
                 }
@@ -940,7 +942,7 @@ function importView() {
   };
   return [
     h("h1", {}, "Liste importieren"),
-    h("p", {}, "Füge deine Notiz ein oder wähle die Datei. Zeilen mit Semikolon, Komma, Tabulator oder senkrechtem Strich werden erkannt, ebenso Blöcke wie „Name: …“ mit einer Angabe pro Zeile."),
+    h("p", {}, "Füge deine Notiz ein oder wähle die Datei. Zeilen mit Semikolon, Komma, Tabulator oder senkrechtem Strich werden erkannt, ebenso Blöcke wie „Name: …“ mit einer Angabe pro Zeile. Alles, was in kein anderes Feld passt, kommt in die Notiz des Abos."),
     h(
       "div",
       { cls: "form", style: { marginTop: "1.5rem" } },
