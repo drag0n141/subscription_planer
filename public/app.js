@@ -1,4 +1,5 @@
 import { FIELDS, parseCents, parseList, toEntries } from "/import.js";
+import { whatsappUrl } from "/whatsapp.js";
 
 const DAY = 86_400_000;
 const view = document.querySelector("#view");
@@ -89,6 +90,11 @@ function whenText(n) {
   if (n === 1) return "läuft morgen ab";
   if (n === -1) return "seit gestern abgelaufen";
   return n > 0 ? `noch ${n} Tage` : `seit ${-n} Tagen abgelaufen`;
+}
+
+function whatsappLink(c, cls) {
+  const href = whatsappUrl(c.phone);
+  return href && h("a", { cls, href, target: "_blank", rel: "noopener noreferrer", "aria-label": `${c.name} in WhatsApp öffnen` }, "WhatsApp");
 }
 
 const field = (label, input, hint) => h("label", {}, label, input, hint && h("small", {}, hint));
@@ -363,6 +369,14 @@ function editSubscription(s) {
   const { dialog } = openDialog(
     titleOf(s),
     [
+      (c.phone || c.email) &&
+        h(
+          "p",
+          { cls: "contact" },
+          c.phone && h("span", {}, c.phone),
+          whatsappLink(c),
+          c.email && h("a", { href: `mailto:${c.email}` }, c.email)
+        ),
       h(
         "div",
         { cls: "form" },
@@ -503,7 +517,12 @@ function subscriptionRow(s, scale) {
   const tone = left < 0 ? "red" : left <= 7 ? "amber" : "";
   return h(
     "li",
-    { cls: "row" },
+    {
+      cls: "row",
+      onclick: (e) => {
+        if (!e.target.closest("a, button") && !String(getSelection())) editSubscription(s);
+      },
+    },
     h(
       "div",
       { cls: "who" },
@@ -527,7 +546,7 @@ function subscriptionRow(s, scale) {
         ? h("button", { cls: "amber", onclick: () => editPayment(s, open[open.length - 1]) }, `${euro(open.reduce((sum, p) => sum + p.amount_cents, 0))} offen`)
         : h("small", {}, "bezahlt")
     ),
-    h("div", { cls: "go" }, h("button", { onclick: () => renew(s), "aria-label": `${titleOf(s)} verlängern` }, "Verlängern"))
+    h("div", { cls: "go" }, whatsappLink(c, "button"), h("button", { onclick: () => renew(s), "aria-label": `${titleOf(s)} verlängern` }, "Verlängern"))
   );
 }
 
@@ -625,7 +644,7 @@ function customersView() {
                   {},
                   h("td", {}, h("button", { cls: "link", onclick: () => editCustomer(c) }, c.name)),
                   h("td", {}, c.email && h("a", { href: `mailto:${c.email}` }, c.email)),
-                  h("td", {}, c.phone && h("a", { href: `tel:${c.phone.replace(/[^\d+]/g, "")}` }, c.phone)),
+                  h("td", {}, c.phone && [h("a", { href: `tel:${c.phone.replace(/[^\d+]/g, "")}` }, c.phone), " ", whatsappLink(c)]),
                   h("td", {}, state.subscriptions.filter((s) => s.customer_id === c.id && !s.ended).map((s) => h("div", {}, s.username ? `${planOf(s).name} (${s.username})` : planOf(s).name)))
                 )
               )
