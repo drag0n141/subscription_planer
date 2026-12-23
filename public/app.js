@@ -299,7 +299,8 @@ function renew(s) {
         { cls: "form" },
         expired && h("label", { cls: "wide" }, "Verlängern ab", base),
         field("Neues Ablaufdatum", expires, `Laufzeit: ${count(s.months, "Monat", "Monate")}`),
-        field("Preis in Euro", input("price", priceInput(s.price_cents), { inputmode: "decimal" }))
+        field("Preis in Euro", input("price", priceInput(s.price_cents), { inputmode: "decimal" })),
+        field("Bezahlt am", input("paidOn", state.today, { type: "date" }), "Gilt nur für „Verlängern, bezahlt“")
       ),
       h(
         "div",
@@ -319,6 +320,7 @@ function renew(s) {
             expiresOn: v.expiresOn,
             priceCents: readPrice(v.price),
             paid: button?.value !== "open",
+            paidOn: v.paidOn,
           }),
         { label: "Rückgängig", run: () => change("Verlängerung zurückgenommen", () => api("POST", `/subscriptions/${s.id}/undo-renewal`)) }
       )
