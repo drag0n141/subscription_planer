@@ -86,6 +86,11 @@ function saveFilter() {
 
 async function reload() {
   state = await api("GET", "/state");
+  for (const c of state.customers) {
+    const username = state.subscriptions.find((s) => s.customer_id === c.id && s.username)?.username;
+    c.label = c.name || username || c.email || c.phone || "Ohne Namen";
+  }
+  state.customers.sort((a, b) => a.label.localeCompare(b.label, "de"));
   filter = { ...restoreFilter(filter ?? loadFilter(), state.plans.map((p) => p.id)), text: filter?.text ?? "" };
   render();
 }
@@ -98,7 +103,9 @@ const change = async (message, request, action) => {
 
 const customerOf = (s) => state.customers.find((c) => c.id === s.customer_id);
 const planOf = (s) => state.plans.find((p) => p.id === s.plan_id);
-const titleOf = (s) => `${customerOf(s).name}: ${planOf(s).name}${s.username ? ` (${s.username})` : ""}`;
+const labelOf = (s) => customerOf(s).name || s.username || customerOf(s).label;
+const usernameOf = (s) => (s.username === labelOf(s) ? "" : s.username);
+const titleOf = (s) => `${labelOf(s)}: ${planOf(s).name}${usernameOf(s) ? ` (${usernameOf(s)})` : ""}`;
 const periodsOf = (s) => state.periods.filter((p) => p.subscription_id === s.id);
 
 function whenText(n) {
@@ -110,7 +117,7 @@ function whenText(n) {
 
 function whatsappLink(c, { text, cls } = {}) {
   const href = whatsappUrl(c.phone, text);
-  return href && h("a", { cls, href, target: "_blank", rel: "noopener noreferrer", "aria-label": `${c.name} in WhatsApp öffnen` }, "WhatsApp");
+  return href && h("a", { cls, href, target: "_blank", rel: "noopener noreferrer", "aria-label": `${c.label} in WhatsApp öffnen` }, "WhatsApp");
 }
 
 const field = (label, input, hint) => h("label", {}, label, input, hint && h("small", {}, hint));
@@ -214,7 +221,7 @@ function reminderFields(current) {
 }
 
 const customerFields = (c = {}) => [
-  field("Name", input("name", c.name, { required: true })),
+  field("Name", input("name", c.name), "Leer lassen, wenn du nur den Username kennst"),
   field("E-Mail", input("email", c.email, { type: "email" })),
   field("Telefon", input("phone", c.phone, { type: "tel" })),
 ];
@@ -231,7 +238,7 @@ function newSubscription(customerId) {
     "select",
     { name: "customerId", onchange: () => (fresh.hidden = customer.value !== "") },
     option("", "Neuer Kunde", !customerId),
-    state.customers.map((c) => option(c.id, c.email ? `${c.name} (${c.email})` : c.name, c.id === customerId))
+    state.customers.map((c) => option(c.id, c.email && c.email !== c.label ? `${c.label} (${c.email})` : c.label, c.id === customerId))
   );
   const plan = h("select", { name: "planId" }, planOptions());
   const price = input("price", "", { inputmode: "decimal" });
@@ -426,7 +433,7 @@ function editSubscription(s) {
             cls: "plain danger",
             onclick: () => {
               dialog.close();
-              confirmDelete("Abo löschen?", `Das Abo von ${c.name} und alle zugehörigen Zahlungen verschwinden auch aus den Einnahmen. Wenn es nur ausläuft, markiere es besser als beendet.`, () =>
+              confirmDelete("Abo löschen?", `Das Abo von ${labelOf(s)} und alle zugehörigen Zahlungen verschwinden auch aus den Einnahmen. Wenn es nur ausläuft, markiere es besser als beendet.`, () =>
                 change("Abo gelöscht", () => api("DELETE", `/subscriptions/${s.id}`))
               );
             },
@@ -454,7 +461,7 @@ function editSubscription(s) {
 function editCustomer(c) {
   const subs = c ? state.subscriptions.filter((s) => s.customer_id === c.id) : [];
   const { dialog } = openDialog(
-    c ? c.name : "Neuer Kunde",
+    c ? c.label : "Neuer Kunde",
     [
       h("div", { cls: "form" }, customerFields(c), h("label", { cls: "wide" }, "Notiz", h("textarea", { name: "note", value: c?.note ?? "" }))),
       subs.length > 0 && [
@@ -482,7 +489,7 @@ function editCustomer(c) {
               cls: "plain danger",
               onclick: () => {
                 dialog.close();
-                confirmDelete(`${c.name} löschen?`, `Damit verschwinden auch ${count(subs.length, "Abo", "Abos")} und alle Zahlungen dieses Kunden, auch aus den Einnahmen.`, () =>
+                confirmDelete(`${c.label} löschen?`, `Damit verschwinden auch ${count(subs.length, "Abo", "Abos")} und alle Zahlungen dieses Kunden, auch aus den Einnahmen.`, () =>
                   change("Kunde gelöscht", () => api("DELETE", `/customers/${c.id}`))
                 );
               },
@@ -540,8 +547,8 @@ function subscriptionRow(s, scale) {
     h(
       "div",
       { cls: "who" },
-      h("button", { cls: "link", onclick: () => editSubscription(s) }, c.name),
-      h("small", {}, [planOf(s).name, s.username].filter(Boolean).join(", ")),
+      h("button", { cls: "link", onclick: () => editSubscription(s) }, labelOf(s)),
+      h("small", {}, [planOf(s).name, usernameOf(s)].filter(Boolean).join(", ")),
       s.note && h("small", { cls: "note", title: s.note }, s.note.replace(/\s*\n\s*/g, ", "))
     ),
     s.ended
@@ -570,7 +577,7 @@ function subscriptionList() {
     const c = customerOf(s);
     return {
       subscription: s,
-      name: c.name,
+      name: labelOf(s),
       username: s.username,
       email: c.email,
       phone: c.phone,
@@ -714,7 +721,7 @@ function customerTable() {
           h(
             "tr",
             {},
-            h("td", {}, h("button", { cls: "link", onclick: () => editCustomer(c) }, c.name)),
+            h("td", {}, h("button", { cls: "link", onclick: () => editCustomer(c) }, c.label)),
             h("td", {}, c.email && h("a", { href: `mailto:${c.email}` }, c.email)),
             h("td", {}, c.phone && [h("a", { href: `tel:${c.phone.replace(/[^\d+]/g, "")}` }, c.phone), " ", whatsappLink(c)]),
             h("td", {}, subs.map((s) => h("div", {}, s.username ? `${planOf(s).name} (${s.username})` : planOf(s).name)))
@@ -953,7 +960,7 @@ function importView() {
             h(
               "li",
               {},
-              h("strong", {}, entry.name || "Ohne Namen"),
+              h("strong", {}, entry.name || entry.username || entry.email || entry.phone || "Ohne Namen"),
               h("small", {}, [entry.plan, entry.username, entry.priceCents === null ? "" : euro(entry.priceCents), entry.expiresOn ? `bis ${german(entry.expiresOn)}` : ""].filter(Boolean).join(", ")),
               h("small", {}, [entry.email, entry.phone].filter(Boolean).join(", ")),
               entry.note && h("small", {}, entry.note),

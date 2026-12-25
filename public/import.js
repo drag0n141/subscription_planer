@@ -186,7 +186,7 @@ export function toEntries({ rows, mapping, labels = [] }, { plan, months, plans 
       .filter(Boolean)
       .join("\n");
     const entry = {
-      name: value("name") || value("username"),
+      name: value("name"),
       username: value("username"),
       email: value("email"),
       phone: value("phone"),
@@ -197,7 +197,7 @@ export function toEntries({ rows, mapping, labels = [] }, { plan, months, plans 
       months: value("plan") ? monthsOf(value("plan")) : months,
     };
     const problems = [];
-    if (!entry.name) problems.push("Name fehlt");
+    if (!entry.name && !entry.username && !entry.email && !entry.phone) problems.push("Name oder Username fehlt");
     if (entry.priceCents === null) problems.push(value("price") ? "Preis nicht lesbar" : "Preis fehlt");
     if (!entry.expiresOn) problems.push(value("expires") ? "Datum nicht lesbar" : "Datum fehlt");
     if (!entry.plan) problems.push("Abo-Art fehlt");
