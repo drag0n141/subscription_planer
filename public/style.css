@@ -24,6 +24,7 @@
   --on-blue: light-dark(#ffffff, #131a2b);
   --track: light-dark(#dde3f0, #2a3552);
   --red: light-dark(#b0203a, #ff93a2);
+  --red-fill: light-dark(#c8283f, #ef5468);
   --amber: light-dark(#8a5300, #f2b85a);
   --amber-fill: light-dark(#d98a14, #f2b85a);
 }
@@ -107,7 +108,7 @@ legend { font-weight: 580; padding: 0; margin-bottom: 0.25rem; }
   gap: 0 1.25rem; align-items: center;
 }
 .runway { padding: 0 1rem; margin-top: 1rem; color: var(--soft); font-size: 0.875rem; }
-.scale { grid-column: 2; display: flex; justify-content: space-between; }
+.scale { grid-column: 2; display: flex; gap: 0.25rem; }
 .scale button { flex: none; min-height: 2rem; padding: 0 0.3rem; font-size: inherit; }
 .scale button[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: var(--on-blue); }
 .rows { background: var(--panel); border-radius: 8px; list-style: none; margin: 0; padding: 0; }
@@ -125,8 +126,9 @@ legend { font-weight: 580; padding: 0; margin-bottom: 0.25rem; }
 .who small, .when small { display: block; color: var(--soft); font-size: 0.875rem; overflow-wrap: anywhere; }
 .who .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .track { position: relative; height: 0.7rem; background: var(--track); }
-.track i { position: absolute; inset: 0 auto 0 0; background: var(--blue); }
-.track i.soon { background: var(--amber-fill); }
+.track i { position: absolute; inset: 0 auto 0 0; min-width: 3px; background: var(--blue); }
+.track i.amber { background: var(--amber-fill); }
+.track i.red { background: var(--red-fill); }
 .track b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--panel); }
 .track.over { background: repeating-linear-gradient(135deg, var(--red) 0 3px, transparent 3px 8px); }
 .money { text-align: right; }

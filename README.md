@@ -87,8 +87,9 @@ All settings are environment variables, see [`.env.example`](.env.example).
 ### Subscriptions and customers
 
 - Subscriptions are grouped by remaining time or by month, with count and total per group, and can be filtered by term, type and open payments, and sorted by expiry,
-  name or price. The choice is kept per browser. On wide screens the marks above the bars ("heute", "30", "60 Tage") filter by expiry within that
+  name or price. The choice is kept per browser. On wide screens the buttons above the bars ("heute", "30", "60 Tage") filter by expiry within that
   many days; a second click clears the filter.
+- The length of a bar is the remaining time, a full bar being the subscription that runs longest. The bars are red from 30 days before expiry, amber from 60 days and blue before that. Expired subscriptions are hatched.
 - Search covers name, username, email, phone and subscription type. The customer list has its own search and shows on
   request only customers without an active subscription.
 - A customer has a name, email, phone and note. The name is optional; without one the username is shown. A customer can have several
