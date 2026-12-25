@@ -29,6 +29,8 @@ const TERMS = [
   ["Später", (left) => left > 30],
 ];
 
+export const toneOf = (left) => (left <= 30 ? "red" : left <= 60 ? "amber" : "");
+
 const monthTitle = (month) =>
   new Date(`${month}-01T00:00:00Z`).toLocaleDateString("de-DE", { month: "long", year: "numeric", timeZone: "UTC" });
 

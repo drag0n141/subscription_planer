@@ -1,5 +1,5 @@
 import { FIELDS, parseCents, parseList, toEntries } from "/import.js";
-import { DEFAULT_FILTER, GROUP, SORT, STATUS, filterCustomers, filterSubscriptions, groupSubscriptions, isFiltered, restoreFilter } from "/filters.js";
+import { DEFAULT_FILTER, GROUP, SORT, STATUS, filterCustomers, filterSubscriptions, groupSubscriptions, isFiltered, restoreFilter, toneOf } from "/filters.js";
 import { addMonths, forecast } from "/forecast.js";
 import { whatsappUrl } from "/whatsapp.js";
 
@@ -569,7 +569,7 @@ function subscriptionRow(s, scale) {
   const left = days(s.expires_on);
   const open = periodsOf(s).filter((p) => !p.paid);
   const marks = s.reminder_days ?? state.settings.days;
-  const tone = left < 0 ? "red" : left <= 7 ? "amber" : "";
+  const tone = toneOf(left);
   return h(
     "li",
     {
@@ -591,7 +591,7 @@ function subscriptionRow(s, scale) {
       : h(
           "div",
           { cls: left < 0 ? "track over" : "track", "aria-hidden": "true" },
-          left >= 0 && h("i", { cls: left <= 7 ? "soon" : "", style: { width: `${Math.min(100, (left / scale) * 100)}%` } }),
+          left >= 0 && h("i", { cls: tone, style: { width: `${Math.min(100, (left / scale) * 100)}%` } }),
           left >= 0 && marks.filter((d) => d > 0 && d < scale).map((d) => h("b", { style: { left: `${(d / scale) * 100}%` } }))
         ),
     h("div", { cls: "when" }, h("span", { cls: s.ended ? "" : tone }, s.ended ? "beendet" : whenText(left)), h("small", {}, german(s.expires_on))),

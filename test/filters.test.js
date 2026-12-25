@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_FILTER, filterCustomers, filterSubscriptions, groupSubscriptions, isFiltered, restoreFilter } from "../public/filters.js";
+import { DEFAULT_FILTER, filterCustomers, filterSubscriptions, groupSubscriptions, isFiltered, restoreFilter, toneOf } from "../public/filters.js";
 
 const base = { username: "", email: "", phone: "", plan: "Jahresabo", planId: 1, open: false, ended: 0 };
 const items = [
@@ -69,4 +69,8 @@ test("grouping by month is chronological and keeps the order inside a month", ()
   assert.deepEqual(shape("term"), [["Abgelaufen", "C"], ["Später", "BAD"]]);
   assert.deepEqual(shape("none"), [["", "BACD"]]);
   assert.deepEqual(groupSubscriptions([], "none"), []);
+});
+
+test("remaining time is red up to 30 days, amber up to 60 days", () => {
+  assert.deepEqual([-1, 0, 30, 31, 60, 61].map(toneOf), ["red", "red", "red", "amber", "amber", ""]);
 });
