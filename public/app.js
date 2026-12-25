@@ -1,5 +1,5 @@
 import { FIELDS, parseCents, parseList, toEntries } from "/import.js";
-import { DEFAULT_FILTER, GROUP, SORT, STATUS, filterCustomers, filterSubscriptions, groupSubscriptions, isFiltered, restoreFilter, toneOf } from "/filters.js";
+import { DEFAULT_FILTER, GROUP, SORT, STATUS, filterCustomers, filterSubscriptions, groupSubscriptions, isFiltered, restoreFilter, scaleOf, toneOf } from "/filters.js";
 import { addMonths, forecast } from "/forecast.js";
 import { whatsappUrl } from "/whatsapp.js";
 
@@ -592,7 +592,7 @@ function subscriptionRow(s, scale) {
           "div",
           { cls: left < 0 ? "track over" : "track", "aria-hidden": "true" },
           left >= 0 && h("i", { cls: tone, style: { width: `${Math.min(100, (left / scale) * 100)}%` } }),
-          left >= 0 && marks.filter((d) => d > 0 && d < scale).map((d) => h("b", { style: { left: `${(d / scale) * 100}%` } }))
+          left >= 0 && marks.filter((d) => d > scale * 0.04 && d < scale).map((d) => h("b", { style: { left: `${(d / scale) * 100}%` } }))
         ),
     h("div", { cls: "when" }, h("span", { cls: s.ended ? "" : tone }, s.ended ? "beendet" : whenText(left)), h("small", {}, german(s.expires_on))),
     h(
@@ -607,8 +607,9 @@ function subscriptionRow(s, scale) {
   );
 }
 
-function runway(scale) {
-  const marks = [0, ...new Set(state.settings.days.filter((d) => d > scale * 0.2 && d < scale * 0.8)), scale].sort((a, b) => a - b);
+function runway() {
+  const last = Math.max(60, ...state.settings.days.map((d) => d * 2));
+  const marks = [0, ...new Set(state.settings.days.filter((d) => d > last * 0.2 && d < last * 0.8)), last].sort((a, b) => a - b);
   const pick = (d) => {
     filter.within = filter.within === d ? null : d;
     filter.status = "all";
@@ -627,7 +628,7 @@ function runway(scale) {
         return h(
           "button",
           { "data-days": d, "aria-pressed": String(filter.within === d), "aria-label": label, title: label, onclick: () => pick(d) },
-          d === 0 ? "heute" : d === scale ? `${d} Tage` : String(d)
+          d === 0 ? "heute" : d === last ? `${d} Tage` : String(d)
         );
       })
     )
@@ -663,8 +664,8 @@ function subscriptionList() {
       h("span", {}, `${matches.length} von ${count(items.length, "Abo", "Abos")}`),
       h("button", { cls: "plain", onclick: () => { filter = { ...DEFAULT_FILTER, sort: filter.sort, group: filter.group }; saveFilter(); render(); } }, "Filter zurücksetzen")
     );
-  const scale = Math.max(60, ...state.settings.days.map((d) => d * 2));
-  if (!matches.length) return h("div", {}, summary, runway(scale), h("div", { cls: "empty" }, h("p", {}, "Kein Abo passt zu dieser Auswahl.")));
+  const scale = scaleOf(items);
+  if (!matches.length) return h("div", {}, summary, runway(), h("div", { cls: "empty" }, h("p", {}, "Kein Abo passt zu dieser Auswahl.")));
   const active = matches.filter((s) => !s.ended);
   const ended = matches.filter((s) => s.ended);
   const rows = (items) => h("ul", { cls: "rows" }, items.map((i) => subscriptionRow(i.subscription, scale)));
@@ -672,7 +673,7 @@ function subscriptionList() {
     "div",
     {},
     summary,
-    active.length > 0 && runway(scale),
+    active.length > 0 && runway(),
     groupSubscriptions(active, filter.group).map(({ title, items: list }) =>
       h(
         "section",

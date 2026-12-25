@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_FILTER, filterCustomers, filterSubscriptions, groupSubscriptions, isFiltered, restoreFilter, toneOf } from "../public/filters.js";
+import { DEFAULT_FILTER, filterCustomers, filterSubscriptions, groupSubscriptions, isFiltered, restoreFilter, scaleOf, toneOf } from "../public/filters.js";
 
 const base = { username: "", email: "", phone: "", plan: "Jahresabo", planId: 1, open: false, ended: 0 };
 const items = [
@@ -73,4 +73,10 @@ test("grouping by month is chronological and keeps the order inside a month", ()
 
 test("remaining time is red up to 30 days, amber up to 60 days", () => {
   assert.deepEqual([-1, 0, 30, 31, 60, 61].map(toneOf), ["red", "red", "red", "amber", "amber", ""]);
+});
+
+test("the bar scale follows the longest running active subscription", () => {
+  assert.equal(scaleOf(items), 90);
+  assert.equal(scaleOf([{ left: 250 }, { left: 700, ended: 1 }]), 250);
+  assert.equal(scaleOf([{ left: 5 }]), 60);
 });

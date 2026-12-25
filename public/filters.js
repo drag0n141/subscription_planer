@@ -31,6 +31,8 @@ const TERMS = [
 
 export const toneOf = (left) => (left <= 30 ? "red" : left <= 60 ? "amber" : "");
 
+export const scaleOf = (items) => Math.max(60, ...items.filter((i) => !i.ended).map((i) => i.left));
+
 const monthTitle = (month) =>
   new Date(`${month}-01T00:00:00Z`).toLocaleDateString("de-DE", { month: "long", year: "numeric", timeZone: "UTC" });
 
