@@ -78,7 +78,7 @@ function loadFilter() {
 
 function saveFilter() {
   try {
-    localStorage.setItem(FILTER_KEY, JSON.stringify({ ...filter, text: "" }));
+    localStorage.setItem(FILTER_KEY, JSON.stringify({ ...filter, text: "", within: null }));
   } catch {
     return;
   }
@@ -91,7 +91,7 @@ async function reload() {
     c.label = c.name || username || c.email || c.phone || "Ohne Namen";
   }
   state.customers.sort((a, b) => a.label.localeCompare(b.label, "de"));
-  filter = { ...restoreFilter(filter ?? loadFilter(), state.plans.map((p) => p.id)), text: filter?.text ?? "" };
+  filter = { ...restoreFilter(filter ?? loadFilter(), state.plans.map((p) => p.id)), text: filter?.text ?? "", within: filter?.within ?? null };
   render();
 }
 
@@ -402,14 +402,14 @@ function editSubscription(s) {
   const { dialog } = openDialog(
     titleOf(s),
     [
-      (c.phone || c.email) &&
-        h(
-          "p",
-          { cls: "contact" },
-          c.phone && h("span", {}, c.phone),
-          whatsappLink(c, { text: s.whatsapp_text }),
-          c.email && h("a", { href: `mailto:${c.email}` }, c.email)
-        ),
+      h(
+        "div",
+        { cls: "contact" },
+        h("button", { type: "button", onclick: () => { dialog.close(); editCustomer(c); } }, "Kunde öffnen"),
+        c.phone && h("span", {}, c.phone),
+        whatsappLink(c, { text: s.whatsapp_text }),
+        c.email && h("a", { href: `mailto:${c.email}` }, c.email)
+      ),
       h(
         "div",
         { cls: "form" },
@@ -425,7 +425,6 @@ function editSubscription(s) {
       h("h2", {}, "Zeiträume und Zahlungen"),
       periodTable(s),
       foot([h("button", { cls: "primary" }, "Änderungen speichern"), cancel()], [
-        h("button", { type: "button", cls: "plain", onclick: () => { dialog.close(); editCustomer(c); } }, "Kunde öffnen"),
         h(
           "button",
           {
@@ -572,6 +571,33 @@ function subscriptionRow(s, scale) {
   );
 }
 
+function runway(scale) {
+  const marks = [0, ...new Set(state.settings.days.filter((d) => d > scale * 0.2 && d < scale * 0.8)), scale].sort((a, b) => a - b);
+  const pick = (d) => {
+    filter.within = filter.within === d ? null : d;
+    filter.status = "all";
+    saveFilter();
+    render();
+    view.querySelector(`.scale [data-days="${d}"]`)?.focus({ preventScroll: true });
+  };
+  return h(
+    "div",
+    { cls: "runway" },
+    h(
+      "div",
+      { cls: "scale", role: "group", "aria-label": "Nach Restlaufzeit filtern" },
+      marks.map((d) => {
+        const label = d ? `Läuft in den nächsten ${d} Tagen ab` : "Läuft heute ab";
+        return h(
+          "button",
+          { "data-days": d, "aria-pressed": String(filter.within === d), "aria-label": label, title: label, onclick: () => pick(d) },
+          d === 0 ? "heute" : d === scale ? `${d} Tage` : String(d)
+        );
+      })
+    )
+  );
+}
+
 function subscriptionList() {
   const items = state.subscriptions.map((s) => {
     const c = customerOf(s);
@@ -600,22 +626,16 @@ function subscriptionList() {
       h("span", {}, `${matches.length} von ${count(items.length, "Abo", "Abos")}`),
       h("button", { cls: "plain", onclick: () => { filter = { ...DEFAULT_FILTER, sort: filter.sort, group: filter.group }; saveFilter(); render(); } }, "Filter zurücksetzen")
     );
-  if (!matches.length) return h("div", {}, summary, h("div", { cls: "empty" }, h("p", {}, "Kein Abo passt zu dieser Auswahl.")));
   const scale = Math.max(60, ...state.settings.days.map((d) => d * 2));
+  if (!matches.length) return h("div", {}, summary, runway(scale), h("div", { cls: "empty" }, h("p", {}, "Kein Abo passt zu dieser Auswahl.")));
   const active = matches.filter((s) => !s.ended);
   const ended = matches.filter((s) => s.ended);
   const rows = (items) => h("ul", { cls: "rows" }, items.map((i) => subscriptionRow(i.subscription, scale)));
-  const marks = [0, ...new Set(state.settings.days.filter((d) => d > scale * 0.2 && d < scale * 0.8))].sort((a, b) => a - b);
   return h(
     "div",
     {},
     summary,
-    active.length > 0 &&
-      h(
-        "div",
-        { cls: "runway", "aria-hidden": "true" },
-        h("div", { cls: "scale" }, marks.map((d) => h("span", { style: { left: `${(d / scale) * 100}%` } }, d ? String(d) : "heute")), h("span", { style: { left: "100%" } }, `${scale} Tage`))
-      ),
+    active.length > 0 && runway(scale),
     groupSubscriptions(active, filter.group).map(({ title, items: list }) =>
       h(
         "section",
@@ -664,10 +684,10 @@ function subscriptionsView() {
     toggle.setAttribute("aria-expanded", String(filtersOpen));
     toggle.parentElement?.classList.toggle("open", filtersOpen);
   };
-  const choices = (key, label, entries) =>
+  const choices = (key, label, entries, extra) =>
     h(
       "select",
-      { "aria-label": label, onchange: (e) => update({ [key]: e.target.value }) },
+      { "aria-label": label, onchange: (e) => update({ [key]: e.target.value, ...extra }) },
       entries.map(([value, text]) => option(value, text, value === filter[key]))
     );
   const headline = expired || soon
@@ -685,7 +705,7 @@ function subscriptionsView() {
       { cls: "filters" },
       h("input", { type: "search", placeholder: "Name, Username oder Notiz", "aria-label": "Abos durchsuchen", value: filter.text, oninput: (e) => update({ text: e.target.value }) }),
       toggle,
-      choices("status", "Laufzeit", Object.entries(STATUS)),
+      choices("status", "Laufzeit", Object.entries(STATUS), { within: null }),
       state.plans.length > 1 && choices("plan", "Abo-Art", [["", "Alle Abo-Arten"], ...state.plans.map((p) => [String(p.id), p.name])]),
       h("label", { cls: "sort" }, "Gruppieren nach", choices("group", "Gruppieren nach", Object.entries(GROUP))),
       h("label", { cls: "sort" }, "Sortieren nach", choices("sort", "Sortieren nach", Object.entries(SORT))),
@@ -722,7 +742,7 @@ function customerTable() {
             h("td", {}, h("button", { cls: "link", onclick: () => editCustomer(c) }, c.label)),
             h("td", {}, c.email && h("a", { href: `mailto:${c.email}` }, c.email)),
             h("td", {}, c.phone && [h("a", { href: `tel:${c.phone.replace(/[^\d+]/g, "")}` }, c.phone), " ", whatsappLink(c)]),
-            h("td", {}, subs.map((s) => h("div", {}, s.username ? `${planOf(s).name} (${s.username})` : planOf(s).name)))
+            h("td", {}, subs.map((s) => h("div", {}, planOf(s).name)))
           )
         )
       )
