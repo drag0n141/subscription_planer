@@ -102,3 +102,11 @@ test("an Apprise address without targets counts as an error", async (t) => {
   assert.equal(res.status, 502);
   assert.match(res.data.error, /kein Ziel/);
 });
+
+test("messages use the username when there is no name", async (t) => {
+  const { add, at, sent } = await setup(t);
+  await add("", "2026-12-30", { username: "kranti_6" });
+  await at(23, 9);
+  assert.equal(sent[0].title, "kranti_6: Jahresabo läuft in 7 Tagen ab");
+  assert.match(sent[0].body, /^Jahresabo von kranti_6 läuft in 7 Tagen ab\./);
+});

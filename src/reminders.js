@@ -7,7 +7,8 @@ const euro = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR"
 export const fill = (template, values) =>
   template
     .replace(/\{(\w+)\}/g, (match, key) => (Object.hasOwn(values, key) ? values[key] : match))
-    .replace(/ ?\(\)/g, "");
+    .replace(/ ?\(\)/g, "")
+    .replace(/ ,/g, ",");
 
 export const DETAILS = `
   SELECT s.*, c.name, c.email, c.phone, p.name AS plan
@@ -39,7 +40,7 @@ export function findDue(db, today) {
 }
 
 const valuesOf = (s) => ({
-  name: s.name,
+  name: s.name || s.username || s.email || s.phone,
   vorname: s.name.split(/\s+/)[0],
   username: s.username,
   email: s.email,
@@ -51,8 +52,14 @@ const valuesOf = (s) => ({
   wann: whenText(s.left),
 });
 
+const render = (template, subscription) => {
+  const text = fill(template, valuesOf(subscription));
+  const { name, username } = subscription;
+  return name || !username ? text : text.replaceAll(`${username} (${username})`, username);
+};
+
 export const renderText = (template, subscription, today) =>
-  fill(template, valuesOf({ ...subscription, left: daysBetween(today, subscription.expires_on) }));
+  render(template, { ...subscription, left: daysBetween(today, subscription.expires_on) });
 
 export function createReminders(db, config, { log = console, now = () => new Date(), fetchFn = fetch } = {}) {
   let running = null;
@@ -107,8 +114,8 @@ export function createReminders(db, config, { log = console, now = () => new Dat
     let firstError = null;
     for (const items of groups) {
       const digest = s.mode === "digest" && items.length > 1;
-      const title = digest ? `${items.length} Abos ${items.some((i) => i.left < 0) ? "laufen ab oder sind abgelaufen" : "laufen ab"}` : fill(s.title, valuesOf(items[0]));
-      const body = items.map((i) => fill(s.body, valuesOf(i))).join("\n");
+      const title = digest ? `${items.length} Abos ${items.some((i) => i.left < 0) ? "laufen ab oder sind abgelaufen" : "laufen ab"}` : render(s.title, items[0]);
+      const body = items.map((i) => render(s.body, i)).join("\n");
       const error = await send({ title, body, type: typeOf(items) });
       if (error) {
         firstError ??= error;

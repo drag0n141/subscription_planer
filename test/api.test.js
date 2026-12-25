@@ -52,7 +52,7 @@ test("invalid input is rejected and leaves nothing behind", async (t) => {
   const { call, create, plan, state } = await setup(t);
   assert.equal((await create({ expiresOn: "2027-02-30" })).status, 400);
   assert.equal((await create({ expiresOn: "2025-01-01" })).status, 400);
-  assert.equal((await create({ customer: { name: " " } })).status, 400);
+  assert.equal((await create({ customer: { name: " " }, username: "" })).status, 400);
   assert.equal((await create({ priceCents: -1 })).status, 400);
   assert.equal((await call("POST", "/plans", { name: "jahresabo", priceCents: 1, months: 1 })).status, 400);
   assert.equal((await state()).customers.length, 0);
@@ -115,4 +115,24 @@ test("a renewal stores the given payment date", async (t) => {
   await renew({ expectedExpiry: "2028-01-10", paid: true });
   await renew({ expectedExpiry: "2029-01-10", paid: false, paidOn: "" });
   assert.deepEqual((await state()).periods.slice(0, 3).map((p) => p.paid_on), [null, "2026-12-23", "2026-12-05"]);
+});
+
+test("customers without a name are identified by their username", async (t) => {
+  const { call, create, state } = await setup(t);
+  assert.equal((await create({ customer: {}, username: "kranti_6" })).status, 201);
+  const row = { name: "", email: "", phone: "", plan: "Jahresabo", priceCents: 5000, months: 12 };
+  const rows = [
+    { ...row, username: "kranti_6", expiresOn: "2027-05-01" },
+    { ...row, username: "andere", expiresOn: "2027-05-01" },
+    { ...row, username: "", email: "nur@example.com", expiresOn: "2027-05-01" },
+  ];
+  assert.deepEqual((await call("POST", "/import", { rows })).data, { added: 3, skipped: 0, updated: 0 });
+  assert.deepEqual((await call("POST", "/import", { rows })).data, { added: 0, skipped: 3, updated: 0 });
+  assert.equal((await call("POST", "/import", { rows: [{ ...row, username: "", expiresOn: "2027-05-01" }] })).status, 400);
+  const s = await state();
+  assert.equal(s.customers.length, 3);
+  const { id } = s.customers.find((c) => s.subscriptions.filter((x) => x.customer_id === c.id).length === 2);
+  assert.equal((await call("PUT", `/customers/${id}`, { name: "" })).status, 200);
+  assert.equal((await call("POST", "/customers", { name: "" })).status, 400);
+  assert.match(s.subscriptions.find((x) => x.username === "andere").whatsapp_text, /^Hallo, dein Jahresabo \(andere\) läuft/);
 });

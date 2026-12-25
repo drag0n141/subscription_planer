@@ -30,11 +30,16 @@ const reminderDays = (v) => {
   return [...new Set(v.map((d) => int(d, "Erinnerungstag", -365, 365)))].sort((a, b) => b - a);
 };
 const customerInput = (b) => ({
-  name: text(b?.name, "Name", { required: true }),
+  name: text(b?.name, "Name"),
   email: text(b?.email, "E-Mail"),
   phone: text(b?.phone, "Telefon"),
   note: text(b?.note, "Notiz", { max: 2000 }),
 });
+
+const identified = (customer, username = "") => {
+  if (!customer.name && !username && !customer.email && !customer.phone) throw new Invalid("Trage einen Namen oder einen Username ein.");
+  return customer;
+};
 
 export function createApi(db, reminders, config, now = () => new Date()) {
   const api = express.Router();
@@ -93,10 +98,11 @@ export function createApi(db, reminders, config, now = () => new Date()) {
     });
   });
 
-  api.post("/customers", (req, res) => res.status(201).json({ id: addCustomer(customerInput(req.body)) }));
+  api.post("/customers", (req, res) => res.status(201).json({ id: addCustomer(identified(customerInput(req.body))) }));
   api.put("/customers/:id", (req, res) => {
     const { id } = find("customers", req.params.id, "Kunde");
-    const c = customerInput(req.body);
+    const known = db.get("SELECT username FROM subscriptions WHERE customer_id = ? AND username <> '' LIMIT 1", id);
+    const c = identified(customerInput(req.body), known?.username);
     db.run(
       "UPDATE customers SET name = ?, email = ?, phone = ?, note = ? WHERE id = ?",
       c.name, c.email, c.phone, c.note, id
@@ -140,7 +146,7 @@ export function createApi(db, reminders, config, now = () => new Date()) {
 
   api.post("/subscriptions", (req, res) => {
     const b = req.body ?? {};
-    const customer = b.customerId ? null : customerInput(b.customer);
+    const customer = b.customerId ? null : identified(customerInput(b.customer), text(b.username, "Username"));
     if (b.customerId) find("customers", b.customerId, "Kunde");
     const plan = find("plans", b.planId, "Abo-Art");
     const from = date(b.startsOn, "Beginn");
@@ -259,16 +265,20 @@ export function createApi(db, reminders, config, now = () => new Date()) {
   api.post("/import", (req, res) => {
     const { rows, paid } = req.body ?? {};
     if (!Array.isArray(rows) || !rows.length || rows.length > 5000) throw new Invalid("Keine Einträge zum Importieren.");
-    const key = (c) => [c.name, c.email].map((v) => v.toLowerCase()).join("\u0000");
+    const key = (c, username) => (c.name ? ["name", c.name, c.email] : ["username", username, c.email]).map((v) => v.toLowerCase()).join("\u0000");
     const result = db.tx(() => {
-      const customers = new Map(db.all("SELECT * FROM customers").map((c) => [key(c), c.id]));
+      const customers = new Map(
+        db
+          .all("SELECT c.id, c.name, c.email, coalesce(s.username, '') AS username FROM customers c LEFT JOIN subscriptions s ON s.customer_id = c.id")
+          .map((c) => [key(c, c.username), c.id])
+      );
       let added = 0;
       let skipped = 0;
       let updated = 0;
       rows.forEach((r, i) => {
         try {
-          const c = customerInput(r);
           const username = text(r.username, "Username");
+          const c = identified(customerInput(r), username);
           const note = c.note;
           const expires = date(r.expiresOn, "Ablaufdatum");
           const price = cents(r.priceCents);
@@ -279,10 +289,10 @@ export function createApi(db, reminders, config, now = () => new Date()) {
             db.run("INSERT INTO plans (name, price_cents, months) VALUES (?, ?, ?)", planName, price, months);
             plan = db.get("SELECT * FROM plans WHERE name = ?", planName);
           }
-          let customerId = customers.get(key(c));
+          let customerId = customers.get(key(c, username));
           if (!customerId) {
             customerId = addCustomer({ ...c, note: "" });
-            customers.set(key(c), customerId);
+            customers.set(key(c, username), customerId);
           } else {
             const existing = db.get(
               "SELECT id, note FROM subscriptions WHERE customer_id = ? AND plan_id = ? AND expires_on = ? AND username = ? COLLATE NOCASE",

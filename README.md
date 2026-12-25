@@ -90,7 +90,8 @@ All settings are environment variables, see [`.env.example`](.env.example).
   name or price. The choice is kept per browser.
 - Search covers name, username, email, phone and subscription type. The customer list has its own search and shows on
   request only customers without an active subscription.
-- A customer has a name, email, phone and note, and can have several subscriptions. Each subscription has its own
+- A customer has a name, email, phone and note. The name is optional; without one the username is shown. A customer can have several
+  subscriptions. Each subscription has its own
   username. Subscription types carry a default price and term.
 - Phone numbers open the chat in WhatsApp on phones and computers, with a message prepared from a template in the
   settings. Numbers without a country code are treated as German.
