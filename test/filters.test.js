@@ -24,6 +24,14 @@ test("status, type, payment and text filters", () => {
   assert.equal(isFiltered(DEFAULT_FILTER), false);
 });
 
+test("expiry within a number of days leaves out expired and ended subscriptions", () => {
+  assert.deepEqual(names({ within: 0 }), []);
+  assert.deepEqual(names({ within: 5 }), ["Zoe"]);
+  assert.deepEqual(names({ within: 60 }), ["Zoe", "Max"]);
+  assert.equal(isFiltered({ ...DEFAULT_FILTER, within: 0 }), true);
+  assert.equal(restoreFilter({ within: 30 }, []).within, null);
+});
+
 test("sorting", () => {
   assert.deepEqual(names({}), ["Ole", "Änne", "Zoe", "Max", "Ida"]);
   assert.deepEqual(names({ sort: "name" }), ["Änne", "Ida", "Max", "Ole", "Zoe"]);
@@ -44,7 +52,7 @@ test("customers are found by username and by missing active subscriptions", () =
 
 test("saved filters are checked before use", () => {
   assert.deepEqual(restoreFilter({ plan: "9", status: "constructor", sort: "x", group: "toString", text: "alt" }, [1]), DEFAULT_FILTER);
-  assert.deepEqual(restoreFilter({ plan: "1", status: "week", sort: "name", open: true }, [1]), { text: "", plan: "1", status: "week", sort: "name", group: "term", open: true });
+  assert.deepEqual(restoreFilter({ plan: "1", status: "week", sort: "name", open: true }, [1]), { text: "", plan: "1", status: "week", within: null, sort: "name", group: "term", open: true });
   assert.deepEqual(restoreFilter(null, []), DEFAULT_FILTER);
 });
 
