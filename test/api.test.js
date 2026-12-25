@@ -136,3 +136,29 @@ test("customers without a name are identified by their username", async (t) => {
   assert.equal((await call("POST", "/customers", { name: "" })).status, 400);
   assert.match(s.subscriptions.find((x) => x.username === "andere").whatsapp_text, /^Hallo, dein Jahresabo \(andere\) läuft/);
 });
+
+test("customers can be referred by and manage subscriptions for other customers", async (t) => {
+  const { call, create, state } = await setup(t);
+  const max = (await call("POST", "/customers", { name: "Max" })).data.id;
+  const { id } = (await create({ customer: { name: "Erika", referredById: max }, managedById: max })).data;
+  let s = await state();
+  const erika = s.customers.find((c) => c.name === "Erika");
+  assert.equal(erika.referred_by_id, max);
+  assert.equal(s.subscriptions[0].managed_by_id, max);
+
+  assert.equal((await call("PUT", `/customers/${max}`, { name: "Max", referredById: max })).status, 400);
+  assert.equal((await call("PUT", `/customers/${max}`, { name: "Max", referredById: erika.id })).status, 400);
+  assert.equal((await call("POST", "/customers", { name: "Neu", referredById: 99 })).status, 404);
+  assert.equal((await create({ customerId: max, managedById: max })).status, 400);
+  const edit = (managedById) =>
+    call("PUT", `/subscriptions/${id}`, { planId: s.plans[0].id, priceCents: 6000, months: 12, expiresOn: "2027-01-10", managedById });
+  assert.equal((await edit(erika.id)).status, 400);
+  assert.equal((await edit(null)).status, 200);
+  assert.equal((await state()).subscriptions[0].managed_by_id, null);
+  await edit(max);
+
+  await call("DELETE", `/customers/${max}`);
+  s = await state();
+  assert.deepEqual(s.customers.map((c) => [c.name, c.referred_by_id]), [["Erika", null]]);
+  assert.deepEqual(s.subscriptions.map((x) => x.managed_by_id), [null]);
+});

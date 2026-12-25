@@ -53,11 +53,26 @@ export function createApi(db, reminders, config, now = () => new Date()) {
   };
   const lastPeriod = (id) => db.get("SELECT * FROM periods WHERE subscription_id = ? ORDER BY id DESC LIMIT 1", id);
 
+  const referrer = (value, customerId) => {
+    if (value == null) return null;
+    const { id } = find("customers", value, "Werbender Kunde");
+    for (let next = id; next; next = db.get("SELECT referred_by_id FROM customers WHERE id = ?", next).referred_by_id) {
+      if (next === customerId) throw new Invalid("Ein Kunde kann nicht von sich selbst oder von jemandem geworben sein, den er geworben hat.");
+    }
+    return id;
+  };
+  const manager = (value, customerId) => {
+    if (value == null) return null;
+    const { id } = find("customers", value, "Verwaltender Kunde");
+    if (id === customerId) throw new Invalid("Als Verwalter kommt nur ein anderer Kunde infrage.");
+    return id;
+  };
+
   const addCustomer = (c) =>
     Number(
       db.run(
-        "INSERT INTO customers (name, email, phone, note) VALUES (?, ?, ?, ?)",
-        c.name, c.email, c.phone, c.note
+        "INSERT INTO customers (name, email, phone, note, referred_by_id) VALUES (?, ?, ?, ?, ?)",
+        c.name, c.email, c.phone, c.note, c.referredBy ?? null
       ).lastInsertRowid
     );
   const addPeriod = (subscriptionId, { from, to, amount, paid, paidOn }) =>
@@ -68,9 +83,9 @@ export function createApi(db, reminders, config, now = () => new Date()) {
   const addSubscription = (s) =>
     Number(
       db.run(
-        `INSERT INTO subscriptions (customer_id, plan_id, username, price_cents, months, expires_on, note, reminder_days)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        s.customerId, s.planId, s.username, s.price, s.months, s.expires, s.note, s.days
+        `INSERT INTO subscriptions (customer_id, plan_id, username, price_cents, months, expires_on, note, reminder_days, managed_by_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        s.customerId, s.planId, s.username, s.price, s.months, s.expires, s.note, s.days, s.managedBy ?? null
       ).lastInsertRowid
     );
   const daysOrNull = (v) => (v == null ? null : JSON.stringify(reminderDays(v)));
@@ -98,14 +113,17 @@ export function createApi(db, reminders, config, now = () => new Date()) {
     });
   });
 
-  api.post("/customers", (req, res) => res.status(201).json({ id: addCustomer(identified(customerInput(req.body))) }));
+  api.post("/customers", (req, res) => {
+    const c = identified(customerInput(req.body));
+    res.status(201).json({ id: addCustomer({ ...c, referredBy: referrer(req.body.referredById) }) });
+  });
   api.put("/customers/:id", (req, res) => {
     const { id } = find("customers", req.params.id, "Kunde");
     const known = db.get("SELECT username FROM subscriptions WHERE customer_id = ? AND username <> '' LIMIT 1", id);
     const c = identified(customerInput(req.body), known?.username);
     db.run(
-      "UPDATE customers SET name = ?, email = ?, phone = ?, note = ? WHERE id = ?",
-      c.name, c.email, c.phone, c.note, id
+      "UPDATE customers SET name = ?, email = ?, phone = ?, note = ?, referred_by_id = ? WHERE id = ?",
+      c.name, c.email, c.phone, c.note, referrer(req.body.referredById, id), id
     );
     res.json({ ok: true });
   });
@@ -148,6 +166,7 @@ export function createApi(db, reminders, config, now = () => new Date()) {
     const b = req.body ?? {};
     const customer = b.customerId ? null : identified(customerInput(b.customer), text(b.username, "Username"));
     if (b.customerId) find("customers", b.customerId, "Kunde");
+    if (customer) customer.referredBy = referrer(b.customer?.referredById);
     const plan = find("plans", b.planId, "Abo-Art");
     const from = date(b.startsOn, "Beginn");
     const to = date(b.expiresOn, "Ablaufdatum");
@@ -160,6 +179,7 @@ export function createApi(db, reminders, config, now = () => new Date()) {
       expires: to,
       note: text(b.note, "Notiz", { max: 2000 }),
       days: daysOrNull(b.reminderDays),
+      managedBy: manager(b.managedById, Number(b.customerId)),
     };
     const id = db.tx(() => {
       const subscriptionId = addSubscription({ ...s, customerId: customer ? addCustomer(customer) : Number(b.customerId) });
@@ -170,16 +190,16 @@ export function createApi(db, reminders, config, now = () => new Date()) {
   });
 
   api.put("/subscriptions/:id", (req, res) => {
-    const { id } = find("subscriptions", req.params.id, "Abo");
+    const { id, customer_id: customerId } = find("subscriptions", req.params.id, "Abo");
     const b = req.body ?? {};
     const plan = find("plans", b.planId, "Abo-Art");
     const expires = date(b.expiresOn, "Ablaufdatum");
     const period = lastPeriod(id);
     if (period?.from_on && expires < period.from_on) throw new Invalid("Das Ablaufdatum liegt vor dem Beginn des laufenden Zeitraums.");
-    const values = [plan.id, text(b.username, "Username"), cents(b.priceCents), term(b.months), expires, b.ended === true ? 1 : 0, text(b.note, "Notiz", { max: 2000 }), daysOrNull(b.reminderDays)];
+    const values = [plan.id, text(b.username, "Username"), cents(b.priceCents), term(b.months), expires, b.ended === true ? 1 : 0, text(b.note, "Notiz", { max: 2000 }), daysOrNull(b.reminderDays), manager(b.managedById, customerId)];
     db.tx(() => {
       db.run(
-        `UPDATE subscriptions SET plan_id = ?, username = ?, price_cents = ?, months = ?, expires_on = ?, ended = ?, note = ?, reminder_days = ?
+        `UPDATE subscriptions SET plan_id = ?, username = ?, price_cents = ?, months = ?, expires_on = ?, ended = ?, note = ?, reminder_days = ?, managed_by_id = ?
          WHERE id = ?`,
         ...values, id
       );

@@ -65,6 +65,12 @@ export const MIGRATIONS = [
   UPDATE subscriptions SET username = (SELECT username FROM customers WHERE customers.id = subscriptions.customer_id);
   ALTER TABLE customers DROP COLUMN username;
   `,
+  `
+  ALTER TABLE customers ADD COLUMN referred_by_id INTEGER REFERENCES customers(id) ON DELETE SET NULL;
+  ALTER TABLE subscriptions ADD COLUMN managed_by_id INTEGER REFERENCES customers(id) ON DELETE SET NULL;
+  CREATE INDEX customers_referred_by ON customers(referred_by_id);
+  CREATE INDEX subscriptions_managed_by ON subscriptions(managed_by_id);
+  `,
 ];
 
 export const DEFAULT_SETTINGS = {

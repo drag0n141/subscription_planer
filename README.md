@@ -94,6 +94,8 @@ All settings are environment variables, see [`.env.example`](.env.example).
 - A customer has a name, email, phone and note. The name is optional; without one the username is shown. A customer can have several
   subscriptions. Each subscription has its own
   username. Subscription types carry a default price and term.
+- Customers can be linked: a customer can be marked as referred by another one, and a subscription as managed by another
+  customer. Both customers show the link, and searching for the manager also finds the subscriptions they manage.
 - Phone numbers open the chat in WhatsApp on phones and computers, with a message prepared from a template in the
   settings. Numbers without a country code are treated as German.
 - A renewal suggests the new date, price and payment date and is saved as paid or open. It can be undone.
