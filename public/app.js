@@ -674,7 +674,7 @@ function subscriptionsView() {
       "div",
       { cls: "head" },
       h("div", {}, h("h1", {}, headline), h("p", { cls: "soft" }, `${count(active.length, "aktives Abo", "aktive Abos")}, ${open ? `${euro(open)} offen` : "alles bezahlt"}`)),
-      h("button", { cls: "primary", onclick: () => newSubscription() }, "Neues Abo")
+      h("div", { cls: "actions" }, h("button", { cls: "primary", onclick: () => newSubscription() }, "Neues Abo"), h("a", { cls: "button", href: "#import" }, "Importieren"))
     ),
     h(
       "div",
@@ -726,7 +726,7 @@ function customerTable() {
 }
 
 function customersView() {
-  const head = h("div", { cls: "head" }, h("h1", {}, "Kunden"), h("button", { cls: "primary", onclick: () => editCustomer(null) }, "Neuer Kunde"));
+  const head = h("div", { cls: "head" }, h("h1", {}, "Kunden"), h("div", { cls: "actions" }, h("button", { cls: "primary", onclick: () => editCustomer(null) }, "Neuer Kunde"), h("a", { cls: "button", href: "#import" }, "Importieren")));
   if (!state.customers.length) {
     return [head, h("div", { cls: "empty" }, h("p", {}, "Kunden entstehen beim Anlegen eines Abos oder beim Import."), h("a", { href: "#import" }, "Liste importieren"))];
   }
