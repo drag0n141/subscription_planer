@@ -7,7 +7,7 @@ const items = [
   { ...base, name: "Zoe", left: 5, price: 6000, username: "zoe1" },
   { ...base, name: "Änne", left: -2, price: 500, plan: "Premium", planId: 2 },
   { ...base, name: "Max", left: 20, price: 9000, open: true },
-  { ...base, name: "Ida", left: 90, price: 6000 },
+  { ...base, name: "Ida", left: 90, price: 6000, manager: "Petra" },
   { ...base, name: "Ole", left: -50, price: 100, ended: 1 },
 ];
 const names = (f) => filterSubscriptions(items, { ...DEFAULT_FILTER, ...f }).map((i) => i.name);
@@ -21,6 +21,7 @@ test("status, type, payment and text filters", () => {
   assert.deepEqual(names({ plan: "2" }), ["Änne"]);
   assert.deepEqual(names({ open: true }), ["Max"]);
   assert.deepEqual(names({ text: " jahresabo ZOE1 " }), ["Zoe"]);
+  assert.deepEqual(names({ text: "petra" }), ["Ida"]);
   assert.equal(isFiltered(DEFAULT_FILTER), false);
 });
 
