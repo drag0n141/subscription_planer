@@ -1,5 +1,5 @@
 import { FIELDS, parseCents, parseList, toEntries } from "/import.js";
-import { DEFAULT_FILTER, SORT, STATUS, filterCustomers, filterSubscriptions, isFiltered, restoreFilter } from "/filters.js";
+import { DEFAULT_FILTER, GROUP, SORT, STATUS, filterCustomers, filterSubscriptions, groupSubscriptions, isFiltered, restoreFilter } from "/filters.js";
 import { addMonths, forecast } from "/forecast.js";
 import { whatsappUrl } from "/whatsapp.js";
 
@@ -585,33 +585,27 @@ function subscriptionList() {
       planId: s.plan_id,
       price: s.price_cents,
       left: days(s.expires_on),
+      expires: s.expires_on,
       ended: s.ended,
       open: periodsOf(s).some((p) => !p.paid),
       note: s.note,
     };
   });
-  const matches = filterSubscriptions(items, filter).map((i) => i.subscription);
+  const matches = filterSubscriptions(items, filter);
   const summary =
     isFiltered(filter) &&
     h(
       "p",
       { cls: "matches" },
       h("span", {}, `${matches.length} von ${count(items.length, "Abo", "Abos")}`),
-      h("button", { cls: "plain", onclick: () => { filter = { ...DEFAULT_FILTER, sort: filter.sort }; saveFilter(); render(); } }, "Filter zurücksetzen")
+      h("button", { cls: "plain", onclick: () => { filter = { ...DEFAULT_FILTER, sort: filter.sort, group: filter.group }; saveFilter(); render(); } }, "Filter zurücksetzen")
     );
   if (!matches.length) return h("div", {}, summary, h("div", { cls: "empty" }, h("p", {}, "Kein Abo passt zu dieser Auswahl.")));
   const scale = Math.max(60, ...state.settings.days.map((d) => d * 2));
   const active = matches.filter((s) => !s.ended);
-  const groups = [
-    ["Abgelaufen", (n) => n < 0],
-    ["In den nächsten 7 Tagen", (n) => n >= 0 && n <= 7],
-    ["In den nächsten 30 Tagen", (n) => n > 7 && n <= 30],
-    ["Später", (n) => n > 30],
-  ];
   const ended = matches.filter((s) => s.ended);
-  const rows = (items) => h("ul", { cls: "rows" }, items.map((s) => subscriptionRow(s, scale)));
+  const rows = (items) => h("ul", { cls: "rows" }, items.map((i) => subscriptionRow(i.subscription, scale)));
   const marks = [0, ...new Set(state.settings.days.filter((d) => d > scale * 0.2 && d < scale * 0.8))].sort((a, b) => a - b);
-  const grouped = filter.sort === "expires";
   return h(
     "div",
     {},
@@ -622,11 +616,14 @@ function subscriptionList() {
         { cls: "runway", "aria-hidden": "true" },
         h("div", { cls: "scale" }, marks.map((d) => h("span", { style: { left: `${(d / scale) * 100}%` } }, d ? String(d) : "heute")), h("span", { style: { left: "100%" } }, `${scale} Tage`))
       ),
-    !grouped && active.length > 0 && h("div", { cls: "flat" }, rows(active)),
-    grouped && groups.map(([title, test]) => {
-      const items = active.filter((s) => test(days(s.expires_on)));
-      return items.length > 0 && h("section", {}, h("h2", {}, title), rows(items));
-    }),
+    groupSubscriptions(active, filter.group).map(({ title, items: list }) =>
+      h(
+        "section",
+        { cls: title ? "" : "flat" },
+        title && h("h2", {}, title, h("small", {}, `${count(list.length, "Abo", "Abos")}, ${euro(list.reduce((sum, i) => sum + i.price, 0))}`)),
+        rows(list)
+      )
+    ),
     ended.length > 0 && h("details", { open: filter.status === "ended" }, h("summary", {}, h("h2", { style: { display: "inline-block" } }, `Beendet (${ended.length})`)), rows(ended))
   );
 }
@@ -662,7 +659,7 @@ function subscriptionsView() {
     },
   });
   const label = () => {
-    const active = [filter.status !== "all", filter.plan, filter.open, filter.sort !== "expires"].filter(Boolean).length;
+    const active = [filter.status !== "all", filter.plan, filter.open, filter.sort !== "expires", filter.group !== "term"].filter(Boolean).length;
     toggle.textContent = active ? `Filter (${active})` : "Filter";
     toggle.setAttribute("aria-expanded", String(filtersOpen));
     toggle.parentElement?.classList.toggle("open", filtersOpen);
@@ -690,6 +687,7 @@ function subscriptionsView() {
       toggle,
       choices("status", "Laufzeit", Object.entries(STATUS)),
       state.plans.length > 1 && choices("plan", "Abo-Art", [["", "Alle Abo-Arten"], ...state.plans.map((p) => [String(p.id), p.name])]),
+      h("label", { cls: "sort" }, "Gruppieren nach", choices("group", "Gruppieren nach", Object.entries(GROUP))),
       h("label", { cls: "sort" }, "Sortieren nach", choices("sort", "Sortieren nach", Object.entries(SORT))),
       h("label", { cls: "check" }, h("input", { type: "checkbox", checked: filter.open, onchange: (e) => update({ open: e.target.checked }) }), "Nur offene Zahlungen")
     ),
