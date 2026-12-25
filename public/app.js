@@ -228,11 +228,11 @@ const customerOptions = (selected, exclude) =>
 
 const customerSelect = (name, empty, selected, exclude) => h("select", { name }, option("", empty, !selected), customerOptions(selected, exclude));
 
-const customerFields = (c = {}) => [
-  field("Name", input("name", c.name), "Leer lassen, wenn du nur den Username kennst"),
-  field("E-Mail", input("email", c.email, { type: "email" })),
-  field("Telefon", input("phone", c.phone, { type: "tel" })),
-  field("Geworben von", customerSelect("referredById", "Niemandem", c.referred_by_id, c.id)),
+const customerFields = (c) => [
+  field("Name", input("name", c?.name), "Leer lassen, wenn du nur den Username kennst"),
+  field("E-Mail", input("email", c?.email, { type: "email" })),
+  field("Telefon", input("phone", c?.phone, { type: "tel" })),
+  field("Geworben von", customerSelect("referredById", "Niemandem", c?.referred_by_id, c?.id)),
 ];
 
 const managerField = (s) =>
