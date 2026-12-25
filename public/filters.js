@@ -14,7 +14,37 @@ export const SORT = {
   priceUp: "Preis, niedrigster zuerst",
 };
 
-export const DEFAULT_FILTER = { text: "", open: false, plan: "", status: "all", sort: "expires" };
+export const GROUP = {
+  term: "Restlaufzeit",
+  month: "Monat",
+  none: "Keine Gruppen",
+};
+
+export const DEFAULT_FILTER = { text: "", open: false, plan: "", status: "all", sort: "expires", group: "term" };
+
+const TERMS = [
+  ["Abgelaufen", (left) => left < 0],
+  ["In den nächsten 7 Tagen", (left) => left >= 0 && left <= 7],
+  ["In den nächsten 30 Tagen", (left) => left > 7 && left <= 30],
+  ["Später", (left) => left > 30],
+];
+
+const monthTitle = (month) =>
+  new Date(`${month}-01T00:00:00Z`).toLocaleDateString("de-DE", { month: "long", year: "numeric", timeZone: "UTC" });
+
+export function groupSubscriptions(items, group) {
+  if (!items.length) return [];
+  if (group === "none") return [{ title: "", items }];
+  if (group === "month") {
+    const months = new Map();
+    for (const item of items) {
+      const month = item.expires.slice(0, 7);
+      months.set(month, [...(months.get(month) ?? []), item]);
+    }
+    return [...months].sort(([a], [b]) => a.localeCompare(b)).map(([month, list]) => ({ title: monthTitle(month), items: list }));
+  }
+  return TERMS.map(([title, test]) => ({ title, items: items.filter((i) => test(i.left)) })).filter((g) => g.items.length);
+}
 
 const contains = (query, values) => {
   const haystack = values.join(" ").toLowerCase();
@@ -64,5 +94,6 @@ export function restoreFilter(saved, planIds) {
     plan: planIds.includes(Number(f.plan)) ? String(f.plan) : "",
     status: Object.hasOwn(STATUS, f.status) ? f.status : "all",
     sort: Object.hasOwn(SORT, f.sort) ? f.sort : "expires",
+    group: Object.hasOwn(GROUP, f.group) ? f.group : "term",
   };
 }

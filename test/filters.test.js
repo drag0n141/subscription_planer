@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_FILTER, filterCustomers, filterSubscriptions, isFiltered, restoreFilter } from "../public/filters.js";
+import { DEFAULT_FILTER, filterCustomers, filterSubscriptions, groupSubscriptions, isFiltered, restoreFilter } from "../public/filters.js";
 
 const base = { username: "", email: "", phone: "", plan: "Jahresabo", planId: 1, open: false, ended: 0 };
 const items = [
@@ -43,7 +43,21 @@ test("customers are found by username and by missing active subscriptions", () =
 });
 
 test("saved filters are checked before use", () => {
-  assert.deepEqual(restoreFilter({ plan: "9", status: "constructor", sort: "x", text: "alt" }, [1]), DEFAULT_FILTER);
-  assert.deepEqual(restoreFilter({ plan: "1", status: "week", sort: "name", open: true }, [1]), { text: "", plan: "1", status: "week", sort: "name", open: true });
+  assert.deepEqual(restoreFilter({ plan: "9", status: "constructor", sort: "x", group: "toString", text: "alt" }, [1]), DEFAULT_FILTER);
+  assert.deepEqual(restoreFilter({ plan: "1", status: "week", sort: "name", open: true }, [1]), { text: "", plan: "1", status: "week", sort: "name", group: "term", open: true });
   assert.deepEqual(restoreFilter(null, []), DEFAULT_FILTER);
+});
+
+test("grouping by month is chronological and keeps the order inside a month", () => {
+  const list = [
+    { name: "B", expires: "2027-03-20", left: 85 },
+    { name: "A", expires: "2027-03-01", left: 66 },
+    { name: "C", expires: "2026-09-18", left: -98 },
+    { name: "D", expires: "2028-03-01", left: 432 },
+  ];
+  const shape = (group) => groupSubscriptions(list, group).map((g) => [g.title, g.items.map((i) => i.name).join("")]);
+  assert.deepEqual(shape("month"), [["September 2026", "C"], ["März 2027", "BA"], ["März 2028", "D"]]);
+  assert.deepEqual(shape("term"), [["Abgelaufen", "C"], ["Später", "BAD"]]);
+  assert.deepEqual(shape("none"), [["", "BACD"]]);
+  assert.deepEqual(groupSubscriptions([], "none"), []);
 });

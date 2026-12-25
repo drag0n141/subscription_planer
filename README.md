@@ -86,7 +86,7 @@ All settings are environment variables, see [`.env.example`](.env.example).
 
 ### Subscriptions and customers
 
-- Subscriptions are grouped by remaining time and can be filtered by term, type and open payments, and sorted by expiry,
+- Subscriptions are grouped by remaining time or by month, with count and total per group, and can be filtered by term, type and open payments, and sorted by expiry,
   name or price. The choice is kept per browser.
 - Search covers name, username, email, phone and subscription type. The customer list has its own search and shows on
   request only customers without an active subscription.
