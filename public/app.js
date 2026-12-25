@@ -102,6 +102,7 @@ const change = async (message, request, action) => {
 };
 
 const customerOf = (s) => state.customers.find((c) => c.id === s.customer_id);
+const managerOf = (s) => state.customers.find((c) => c.id === s.managed_by_id);
 const planOf = (s) => state.plans.find((p) => p.id === s.plan_id);
 const labelOf = (s) => customerOf(s).name || s.username || customerOf(s).label;
 const usernameOf = (s) => (s.username === labelOf(s) ? "" : s.username);
@@ -220,11 +221,22 @@ function reminderFields(current) {
   };
 }
 
+const customerOptions = (selected, exclude) =>
+  state.customers
+    .filter((c) => c.id !== exclude)
+    .map((c) => option(c.id, c.email && c.email !== c.label ? `${c.label} (${c.email})` : c.label, c.id === selected));
+
+const customerSelect = (name, empty, selected, exclude) => h("select", { name }, option("", empty, !selected), customerOptions(selected, exclude));
+
 const customerFields = (c = {}) => [
   field("Name", input("name", c.name), "Leer lassen, wenn du nur den Username kennst"),
   field("E-Mail", input("email", c.email, { type: "email" })),
   field("Telefon", input("phone", c.phone, { type: "tel" })),
+  field("Geworben von", customerSelect("referredById", "Niemandem", c.referred_by_id, c.id)),
 ];
+
+const managerField = (s) =>
+  field("Verwaltet von", customerSelect("managedById", "Kunde selbst", s?.managed_by_id, s?.customer_id), "Wenn sich ein anderer Kunde um dieses Abo kümmert");
 
 const planOptions = (selected) =>
   state.plans.filter((p) => !p.archived || p.id === selected).map((p) => option(p.id, p.name, p.id === selected));
@@ -238,7 +250,7 @@ function newSubscription(customerId) {
     "select",
     { name: "customerId", onchange: () => (fresh.hidden = customer.value !== "") },
     option("", "Neuer Kunde", !customerId),
-    state.customers.map((c) => option(c.id, c.email && c.email !== c.label ? `${c.label} (${c.email})` : c.label, c.id === customerId))
+    customerOptions(customerId)
   );
   const plan = h("select", { name: "planId" }, planOptions());
   const price = input("price", "", { inputmode: "decimal" });
@@ -273,6 +285,7 @@ function newSubscription(customerId) {
         field("Laufzeit in Monaten", months),
         field("Beginn", starts),
         field("Ablaufdatum", expires),
+        managerField(),
         check("paid", "Schon bezahlt"),
         reminders.el,
         h("label", { cls: "wide" }, "Notiz", h("textarea", { name: "note" }))
@@ -283,7 +296,8 @@ function newSubscription(customerId) {
       change("Abo angelegt", () =>
         api("POST", "/subscriptions", {
           customerId: Number(v.customerId) || null,
-          customer: { name: v.name, email: v.email, phone: v.phone },
+          customer: { name: v.name, email: v.email, phone: v.phone, referredById: Number(v.referredById) || null },
+          managedById: Number(v.managedById) || null,
           username: v.username,
           planId: Number(v.planId),
           priceCents: readPrice(v.price),
@@ -398,6 +412,7 @@ function editPayment(s, p) {
 
 function editSubscription(s) {
   const c = customerOf(s);
+  const m = managerOf(s);
   const reminders = reminderFields(s.reminder_days);
   const { dialog } = openDialog(
     titleOf(s),
@@ -410,6 +425,15 @@ function editSubscription(s) {
         whatsappLink(c, { text: s.whatsapp_text }),
         c.email && h("a", { href: `mailto:${c.email}` }, c.email)
       ),
+      m &&
+        h(
+          "div",
+          { cls: "contact" },
+          h("span", {}, "Verwaltet von ", h("button", { type: "button", cls: "link", onclick: () => { dialog.close(); editCustomer(m); } }, m.label)),
+          m.phone && h("span", {}, m.phone),
+          whatsappLink(m),
+          m.email && h("a", { href: `mailto:${m.email}` }, m.email)
+        ),
       h(
         "div",
         { cls: "form" },
@@ -418,6 +442,7 @@ function editSubscription(s) {
         field("Preis in Euro", input("price", priceInput(s.price_cents), { inputmode: "decimal" }), "Gilt ab der nächsten Verlängerung"),
         field("Ablaufdatum", input("expiresOn", s.expires_on, { type: "date" })),
         field("Laufzeit in Monaten", input("months", s.months, { type: "number", min: 1, max: 120 })),
+        managerField(s),
         reminders.el,
         h("label", { cls: "wide" }, "Notiz", h("textarea", { name: "note", value: s.note })),
         h("div", { cls: "wide" }, check("ended", "Abo ist beendet (keine Erinnerungen mehr)", Boolean(s.ended)))
@@ -451,6 +476,7 @@ function editSubscription(s) {
           expiresOn: v.expiresOn,
           ended: v.ended === "on",
           note: v.note,
+          managedById: Number(v.managedById) || null,
           reminderDays: reminders.read(),
         })
       )
@@ -459,6 +485,17 @@ function editSubscription(s) {
 
 function editCustomer(c) {
   const subs = c ? state.subscriptions.filter((s) => s.customer_id === c.id) : [];
+  const managed = c ? state.subscriptions.filter((s) => s.managed_by_id === c.id) : [];
+  const referrer = c && state.customers.find((x) => x.id === c.referred_by_id);
+  const referred = c ? state.customers.filter((x) => x.referred_by_id === c.id) : [];
+  const customerLink = (x) => h("button", { type: "button", cls: "link", onclick: () => { dialog.close(); editCustomer(x); } }, x.label);
+  const subscriptionItem = (s, title) =>
+    h(
+      "li",
+      {},
+      h("button", { type: "button", cls: "link", onclick: () => { dialog.close(); editSubscription(s); } }, title),
+      s.ended ? ", beendet" : `, ${whenText(days(s.expires_on))} (${german(s.expires_on)})`
+    );
   const { dialog } = openDialog(
     c ? c.label : "Neuer Kunde",
     [
@@ -468,16 +505,12 @@ function editCustomer(c) {
         h(
           "ul",
           {},
-          subs.map((s) =>
-            h(
-              "li",
-              {},
-              h("button", { type: "button", cls: "link", onclick: () => { dialog.close(); editSubscription(s); } }, s.username ? `${planOf(s).name} (${s.username})` : planOf(s).name),
-              s.ended ? ", beendet" : `, ${whenText(days(s.expires_on))} (${german(s.expires_on)})`
-            )
-          )
+          subs.map((s) => subscriptionItem(s, s.username ? `${planOf(s).name} (${s.username})` : planOf(s).name))
         ),
       ],
+      managed.length > 0 && [h("h2", {}, "Verwaltet für andere"), h("ul", {}, managed.map((s) => subscriptionItem(s, titleOf(s))))],
+      referrer && h("p", {}, "Geworben von ", customerLink(referrer)),
+      referred.length > 0 && [h("h2", {}, "Hat geworben"), h("ul", {}, referred.map((x) => h("li", {}, customerLink(x))))],
       foot([h("button", { cls: "primary" }, c ? "Änderungen speichern" : "Kunde anlegen"), cancel()], [
         c && h("button", { type: "button", cls: "plain", onclick: () => { dialog.close(); newSubscription(c.id); } }, "Neues Abo"),
         c &&
@@ -497,8 +530,10 @@ function editCustomer(c) {
           ),
       ]),
     ],
-    (v) =>
-      change(c ? "Änderungen gespeichert" : "Kunde angelegt", () => (c ? api("PUT", `/customers/${c.id}`, v) : api("POST", "/customers", v)))
+    (v) => {
+      const body = { ...v, referredById: Number(v.referredById) || null };
+      return change(c ? "Änderungen gespeichert" : "Kunde angelegt", () => (c ? api("PUT", `/customers/${c.id}`, body) : api("POST", "/customers", body)));
+    }
   );
 }
 
@@ -548,6 +583,7 @@ function subscriptionRow(s, scale) {
       { cls: "who" },
       h("button", { cls: "link", onclick: () => editSubscription(s) }, labelOf(s)),
       h("small", {}, [planOf(s).name, usernameOf(s)].filter(Boolean).join(", ")),
+      managerOf(s) && h("small", {}, `verwaltet von ${managerOf(s).label}`),
       s.note && h("small", { cls: "note", title: s.note }, s.note.replace(/\s*\n\s*/g, ", "))
     ),
     s.ended
@@ -615,6 +651,7 @@ function subscriptionList() {
       ended: s.ended,
       open: periodsOf(s).some((p) => !p.paid),
       note: s.note,
+      manager: managerOf(s)?.label,
     };
   });
   const matches = filterSubscriptions(items, filter);
@@ -721,7 +758,7 @@ function customerTable() {
   const items = state.customers.map((c) => {
     const subs = state.subscriptions.filter((s) => s.customer_id === c.id);
     const active = subs.filter((s) => !s.ended);
-    return { ...c, customer: c, subs: active, active: active.length, usernames: subs.map((s) => s.username) };
+    return { ...c, customer: c, subs: active, active: active.length, usernames: subs.map((s) => s.username), referrer: state.customers.find((x) => x.id === c.referred_by_id) };
   });
   const matches = filterCustomers(items, customerFilter);
   if (!matches.length) return h("div", { cls: "empty" }, h("p", {}, "Kein Kunde passt zu dieser Auswahl."));
@@ -735,11 +772,11 @@ function customerTable() {
       h(
         "tbody",
         {},
-        matches.map(({ customer: c, subs }) =>
+        matches.map(({ customer: c, subs, referrer }) =>
           h(
             "tr",
             {},
-            h("td", {}, h("button", { cls: "link", onclick: () => editCustomer(c) }, c.label)),
+            h("td", {}, h("button", { cls: "link", onclick: () => editCustomer(c) }, c.label), referrer && h("div", { cls: "soft" }, `geworben von ${referrer.label}`)),
             h("td", {}, c.email && h("a", { href: `mailto:${c.email}` }, c.email)),
             h("td", {}, c.phone && [h("a", { href: `tel:${c.phone.replace(/[^\d+]/g, "")}` }, c.phone), " ", whatsappLink(c)]),
             h("td", {}, subs.map((s) => h("div", {}, planOf(s).name)))
