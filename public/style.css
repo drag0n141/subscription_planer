@@ -107,15 +107,14 @@ legend { font-weight: 580; padding: 0; margin-bottom: 0.25rem; }
   gap: 0 1.25rem; align-items: center;
 }
 .runway { padding: 0 1rem; margin-top: 1rem; color: var(--soft); font-size: 0.875rem; }
-.scale { grid-column: 2; position: relative; height: 1.4em; }
-.scale span { position: absolute; white-space: nowrap; transform: translateX(-50%); }
-.scale span:first-child { transform: none; }
-.scale span:last-child { transform: translateX(-100%); }
+.scale { grid-column: 2; display: flex; justify-content: space-between; }
+.scale button { flex: none; min-height: 2rem; padding: 0 0.3rem; font-size: inherit; }
+.scale button[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: var(--on-blue); }
 .rows { background: var(--panel); border-radius: 8px; list-style: none; margin: 0; padding: 0; }
 .row { padding: 0.7rem 1rem; cursor: pointer; }
 @media (hover: hover) { .row:hover { background: color-mix(in srgb, var(--blue) 5%, transparent); } }
 .go { display: flex; gap: 0.5rem; justify-content: flex-end; }
-.contact { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin-bottom: 1rem; }
+.contact { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; margin-bottom: 1rem; }
 .row + .row { border-top: 1px solid var(--line); }
 .row > * { min-width: 0; }
 .link {
@@ -264,7 +263,7 @@ dialog .actions { margin-top: 1.25rem; }
   .cards td a, .contact a { display: inline-flex; align-items: center; min-height: 2.5rem; margin-right: 1rem; }
   .cards .link { min-height: 2.25rem; }
   .cards td:last-child { color: var(--soft); font-size: 0.875rem; }
-  .contact { align-items: center; gap: 0 1rem; }
+  .contact { gap: 0 1rem; }
 
   .broad { display: none; }
   .narrow { display: grid; gap: 1rem; }
