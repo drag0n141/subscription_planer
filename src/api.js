@@ -25,6 +25,13 @@ const date = (v, label) => {
   if (!isDate(v)) throw new Invalid(`${label} ist kein gültiges Datum.`);
   return v;
 };
+const tagList = (v) => {
+  const tags = new Map();
+  for (const tag of text(v, "Tags").split(",").map((t) => t.trim()).filter(Boolean)) {
+    if (!tags.has(tag.toLowerCase())) tags.set(tag.toLowerCase(), tag);
+  }
+  return [...tags.values()].join(", ");
+};
 const reminderDays = (v) => {
   if (!Array.isArray(v) || v.length > 20) throw new Invalid("Erinnerungstage sind ungültig.");
   return [...new Set(v.map((d) => int(d, "Erinnerungstag", -365, 365)))].sort((a, b) => b - a);
@@ -101,10 +108,10 @@ export function createApi(db, reminders, config, now = () => new Date()) {
       plans: db.all("SELECT * FROM plans ORDER BY name COLLATE NOCASE"),
       subscriptions: db
         .all(`${DETAILS} ORDER BY s.expires_on, s.id`)
-        .map(({ name, email, phone, plan, ...s }) => ({
+        .map(({ name, email, phone, plan, tags, ...s }) => ({
           ...s,
           reminder_days: s.reminder_days ? JSON.parse(s.reminder_days) : null,
-          whatsapp_text: renderText(settings.whatsapp, { ...s, name, email, phone, plan }, day),
+          whatsapp_text: renderText(settings.whatsapp, { ...s, name, email, phone, plan, tags }, day),
         })),
       periods: db.all("SELECT * FROM periods ORDER BY id DESC"),
       settings,
@@ -133,7 +140,7 @@ export function createApi(db, reminders, config, now = () => new Date()) {
   });
 
   const planInput = (b, id = 0) => {
-    const p = { name: text(b?.name, "Bezeichnung", { required: true }), price: cents(b?.priceCents), months: term(b?.months) };
+    const p = { name: text(b?.name, "Bezeichnung", { required: true }), price: cents(b?.priceCents), months: term(b?.months), tags: tagList(b?.tags) };
     if (db.get("SELECT 1 FROM plans WHERE name = ? AND id <> ?", p.name, id)) {
       throw new Invalid(`Die Abo-Art „${p.name}“ gibt es schon.`);
     }
@@ -141,15 +148,15 @@ export function createApi(db, reminders, config, now = () => new Date()) {
   };
   api.post("/plans", (req, res) => {
     const p = planInput(req.body);
-    const r = db.run("INSERT INTO plans (name, price_cents, months) VALUES (?, ?, ?)", p.name, p.price, p.months);
+    const r = db.run("INSERT INTO plans (name, price_cents, months, tags) VALUES (?, ?, ?, ?)", p.name, p.price, p.months, p.tags);
     res.status(201).json({ id: Number(r.lastInsertRowid) });
   });
   api.put("/plans/:id", (req, res) => {
     const { id } = find("plans", req.params.id, "Abo-Art");
     const p = planInput(req.body, id);
     db.run(
-      "UPDATE plans SET name = ?, price_cents = ?, months = ?, archived = ? WHERE id = ?",
-      p.name, p.price, p.months, req.body.archived === true ? 1 : 0, id
+      "UPDATE plans SET name = ?, price_cents = ?, months = ?, tags = ?, archived = ? WHERE id = ?",
+      p.name, p.price, p.months, p.tags, req.body.archived === true ? 1 : 0, id
     );
     res.json({ ok: true });
   });

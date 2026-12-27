@@ -549,6 +549,7 @@ function editPlan(p, intro, after) {
         h("label", { cls: "wide" }, "Bezeichnung", input("name", p?.name)),
         field("Standardpreis in Euro", input("price", p ? priceInput(p.price_cents) : "", { inputmode: "decimal" }), p && "Bestehende Abos behalten ihren Preis"),
         field("Laufzeit in Monaten", input("months", p?.months ?? 12, { type: "number", min: 1, max: 120 })),
+        h("label", { cls: "wide" }, "Tags", input("tags", p?.tags), h("small", {}, "Mehrere mit Komma trennen. In Nachrichten stehen sie an der Stelle von {tags}.")),
         p && h("div", { cls: "wide" }, check("archived", "Bei neuen Abos ausblenden", Boolean(p.archived)))
       ),
       foot([h("button", { cls: "primary" }, p ? "Änderungen speichern" : "Abo-Art anlegen"), cancel()], [
@@ -557,7 +558,7 @@ function editPlan(p, intro, after) {
       ]),
     ],
     async (v) => {
-      const body = { name: v.name, priceCents: readPrice(v.price), months: Number(v.months), archived: v.archived === "on" };
+      const body = { name: v.name, priceCents: readPrice(v.price), months: Number(v.months), tags: v.tags, archived: v.archived === "on" };
       await change(p ? "Änderungen gespeichert" : "Abo-Art angelegt", () => (p ? api("PUT", `/plans/${p.id}`, body) : api("POST", "/plans", body)));
       if (after) setTimeout(after);
     }
@@ -645,6 +646,7 @@ function subscriptionList() {
       email: c.email,
       phone: c.phone,
       plan: planOf(s).name,
+      tags: planOf(s).tags,
       planId: s.plan_id,
       price: s.price_cents,
       left: days(s.expires_on),
@@ -917,7 +919,7 @@ function settingsView() {
     field("Mehrere fällige Abos", h("select", { name: "mode" }, option("single", "Eine Nachricht je Abo", s.mode === "single"), option("digest", "Eine gemeinsame Nachricht", s.mode === "digest"))),
     h("label", { cls: "wide" }, "Titel", input("title", s.title)),
     h("label", { cls: "wide" }, "Text", h("textarea", { name: "body", value: s.body })),
-    h("p", { cls: "wide soft" }, "Platzhalter: ", ["name", "vorname", "username", "email", "telefon", "abo", "preis", "ablauf", "tage", "wann"].map((k, i) => [i ? ", " : "", h("code", {}, `{${k}}`)]), ". {wann} ergibt zum Beispiel „läuft in 7 Tagen ab“ oder „ist seit 3 Tagen abgelaufen“."),
+    h("p", { cls: "wide soft" }, "Platzhalter: ", ["name", "vorname", "username", "email", "telefon", "abo", "tags", "preis", "ablauf", "tage", "wann"].map((k, i) => [i ? ", " : "", h("code", {}, `{${k}}`)]), ". {wann} ergibt zum Beispiel „läuft in 7 Tagen ab“ oder „ist seit 3 Tagen abgelaufen“, {tags} die Tags der Abo-Art."),
     h(
       "label",
       { cls: "wide" },
@@ -964,7 +966,7 @@ function settingsView() {
           "table",
           {},
           h("thead", {}, h("tr", {}, h("th", {}, "Bezeichnung"), h("th", {}, "Laufzeit"), h("th", { cls: "num" }, "Standardpreis"))),
-          h("tbody", {}, state.plans.map((p) => h("tr", {}, h("td", {}, h("button", { cls: "link", onclick: () => editPlan(p) }, p.name), p.archived ? h("span", { cls: "soft" }, " (ausgeblendet)") : null), h("td", {}, count(p.months, "Monat", "Monate")), h("td", { cls: "num" }, euro(p.price_cents)))))
+          h("tbody", {}, state.plans.map((p) => h("tr", {}, h("td", {}, h("button", { cls: "link", onclick: () => editPlan(p) }, p.name), p.archived ? h("span", { cls: "soft" }, " (ausgeblendet)") : null, p.tags && h("div", { cls: "soft" }, p.tags)), h("td", {}, count(p.months, "Monat", "Monate")), h("td", { cls: "num" }, euro(p.price_cents)))))
         )
       ),
     h("h2", {}, "Bisherige Liste"),

@@ -90,11 +90,12 @@ All settings are environment variables, see [`.env.example`](.env.example).
   name or price. The choice is kept per browser. On wide screens the buttons above the bars ("heute", "30", "60 Tage") filter by expiry within that
   many days; a second click clears the filter.
 - The length of a bar is the remaining time, a full bar being the subscription that runs longest. The bars are red from 30 days before expiry, amber from 60 days and blue before that. Expired subscriptions are hatched.
-- Search covers name, username, email, phone and subscription type. The customer list has its own search and shows on
+- Search covers name, username, email, phone, subscription type and its tags. The customer list has its own search and shows on
   request only customers without an active subscription.
 - A customer has a name, email, phone and note. The name is optional; without one the username is shown. A customer can have several
   subscriptions. Each subscription has its own
-  username. Subscription types carry a default price and term.
+  username. Subscription types carry a default price and term, and optional tags
+  that the reminder and WhatsApp texts can use as `{tags}`.
 - Customers can be linked: a customer can be marked as referred by another one, and a subscription as managed by another
   customer. Both customers show the link, and searching for the manager also finds the subscriptions they manage.
 - Phone numbers open the chat in WhatsApp on phones and computers, with a message prepared from a template in the

@@ -71,6 +71,9 @@ export const MIGRATIONS = [
   CREATE INDEX customers_referred_by ON customers(referred_by_id);
   CREATE INDEX subscriptions_managed_by ON subscriptions(managed_by_id);
   `,
+  `
+  ALTER TABLE plans ADD COLUMN tags TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 export const DEFAULT_SETTINGS = {
