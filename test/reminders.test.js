@@ -44,6 +44,15 @@ test("sends once per configured point, not before the configured time", async (t
   assert.match(sent[1].body, /morgen/);
 });
 
+test("reminders fill in the tags of the subscription type", async (t) => {
+  const { add, at, sent, call } = await setup(t, { title: "{name} {tags}", body: "{abo}: {tags}" });
+  await add("Erika", "2026-12-30");
+  const { id } = (await call("GET", "/state")).data.plans[0];
+  await call("PUT", `/plans/${id}`, { name: "Jahresabo", priceCents: 6000, months: 12, tags: "4K, Familie" });
+  await at(23, 9);
+  assert.deepEqual([sent[0].title, sent[0].body], ["Erika 4K, Familie", "Jahresabo: 4K, Familie"]);
+});
+
 test("retries after a failure without repeating successful messages", async (t) => {
   const { add, at, sent, apprise, clock, reminders } = await setup(t);
   await add("Erika", "2026-12-30");

@@ -95,6 +95,22 @@ test("each subscription carries a WhatsApp message from the template", async (t)
   assert.equal((await state()).subscriptions[0].whatsapp_text, "");
 });
 
+test("tags of the subscription type can be used in the texts", async (t) => {
+  const { call, create, plan, state } = await setup(t);
+  await create();
+  const { settings } = await state();
+  await call("PUT", "/settings", { ...settings, whatsapp: "{abo} ({tags}) {wann}" });
+  const edit = (tags) => call("PUT", `/plans/${plan}`, { name: "Jahresabo", priceCents: 6000, months: 12, tags });
+  const message = async () => (await state()).subscriptions[0].whatsapp_text;
+  assert.equal(await message(), "Jahresabo läuft in 18 Tagen ab");
+  assert.equal((await edit(" 4K,Familie, ,4k ")).status, 200);
+  assert.equal((await state()).plans[0].tags, "4K, Familie");
+  assert.equal(await message(), "Jahresabo (4K, Familie) läuft in 18 Tagen ab");
+  assert.equal((await edit("x".repeat(201))).status, 400);
+  await call("POST", "/plans", { name: "Neu", priceCents: 1, months: 1, tags: "HD" });
+  assert.equal((await state()).plans.find((p) => p.name === "Neu").tags, "HD");
+});
+
 test("notes are imported and added to subscriptions imported without them", async (t) => {
   const { call, state } = await setup(t);
   const row = { name: "Max", username: "max", email: "", phone: "", plan: "Jahresabo", priceCents: 5000, months: 12, expiresOn: "2027-05-01" };

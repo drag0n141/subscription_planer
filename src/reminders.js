@@ -11,7 +11,7 @@ export const fill = (template, values) =>
     .replace(/ ,/g, ",");
 
 export const DETAILS = `
-  SELECT s.*, c.name, c.email, c.phone, p.name AS plan
+  SELECT s.*, c.name, c.email, c.phone, p.name AS plan, p.tags
   FROM subscriptions s
   JOIN customers c ON c.id = s.customer_id
   JOIN plans p ON p.id = s.plan_id
@@ -46,6 +46,7 @@ const valuesOf = (s) => ({
   email: s.email,
   telefon: s.phone,
   abo: s.plan,
+  tags: s.tags,
   preis: euro.format(s.price_cents / 100),
   ablauf: germanDate(s.expires_on),
   tage: String(s.left),
