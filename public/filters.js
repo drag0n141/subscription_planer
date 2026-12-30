@@ -20,7 +20,7 @@ export const GROUP = {
   none: "Keine Gruppen",
 };
 
-export const DEFAULT_FILTER = { text: "", open: false, plan: "", status: "all", within: null, sort: "expires", group: "term" };
+export const DEFAULT_FILTER = { text: "", open: false, plan: "", tag: "", status: "all", within: null, sort: "expires", group: "term" };
 
 const TERMS = [
   ["Abgelaufen", (left) => left < 0],
@@ -74,7 +74,26 @@ const comparators = {
   priceUp: (a, b) => a.price - b.price || byName(a, b),
 };
 
-export const isFiltered = (f) => Boolean(f.text.trim() || f.open || f.plan || f.status !== "all" || f.within !== null);
+const splitTags = (tags) => (tags ?? "").split(",").map((t) => t.trim()).filter(Boolean);
+const sameTag = (a) => (b) => a.toLowerCase() === b.toLowerCase();
+
+export function tagsOf(plans) {
+  const tags = [];
+  for (const tag of plans.flatMap((p) => splitTags(p.tags))) if (!tags.some(sameTag(tag))) tags.push(tag);
+  return tags.sort((a, b) => a.localeCompare(b, "de"));
+}
+
+export function activeFilters(f, plans) {
+  return [
+    f.status !== "all" && { label: STATUS[f.status], reset: { status: "all" } },
+    f.within !== null && { label: f.within ? `Läuft in ${f.within} Tagen ab` : "Läuft heute ab", reset: { within: null } },
+    f.plan && { label: plans.find((p) => p.id === Number(f.plan))?.name ?? "Abo-Art", reset: { plan: "" } },
+    f.tag && { label: `Tag: ${f.tag}`, reset: { tag: "" } },
+    f.open && { label: "Offene Zahlungen", reset: { open: false } },
+  ].filter(Boolean);
+}
+
+export const isFiltered = (f) => Boolean(f.text.trim() || activeFilters(f, []).length);
 
 export function filterSubscriptions(items, f) {
   return items
@@ -83,6 +102,7 @@ export function filterSubscriptions(items, f) {
         contains(f.text.trim(), [i.name, i.username, i.email, i.phone, i.plan, i.tags, i.note, i.manager]) &&
         (!f.open || i.open) &&
         (!f.plan || i.planId === Number(f.plan)) &&
+        (!f.tag || splitTags(i.tags).some(sameTag(f.tag))) &&
         statusTests[f.status](i) &&
         (f.within === null || expiresWithin(i, f.within))
     )
@@ -93,12 +113,13 @@ export function filterCustomers(items, { text, idle }) {
   return items.filter((i) => contains(text.trim(), [i.name, i.email, i.phone, i.note, ...i.usernames]) && (!idle || !i.active));
 }
 
-export function restoreFilter(saved, planIds) {
+export function restoreFilter(saved, plans) {
   const f = { ...DEFAULT_FILTER, ...(saved && typeof saved === "object" ? saved : {}), text: "" };
   return {
     text: "",
     open: f.open === true,
-    plan: planIds.includes(Number(f.plan)) ? String(f.plan) : "",
+    plan: plans.some((p) => p.id === Number(f.plan)) ? String(f.plan) : "",
+    tag: tagsOf(plans).find(sameTag(String(f.tag))) ?? "",
     status: Object.hasOwn(STATUS, f.status) ? f.status : "all",
     within: null,
     sort: Object.hasOwn(SORT, f.sort) ? f.sort : "expires",

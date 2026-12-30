@@ -1,5 +1,5 @@
 import { FIELDS, parseCents, parseList, toEntries } from "/import.js";
-import { DEFAULT_FILTER, GROUP, SORT, STATUS, filterCustomers, filterSubscriptions, groupSubscriptions, isFiltered, restoreFilter, scaleOf, toneOf } from "/filters.js";
+import { DEFAULT_FILTER, GROUP, SORT, STATUS, activeFilters, filterCustomers, filterSubscriptions, groupSubscriptions, isFiltered, restoreFilter, scaleOf, tagsOf, toneOf } from "/filters.js";
 import { addMonths, forecast } from "/forecast.js";
 import { whatsappUrl } from "/whatsapp.js";
 
@@ -14,6 +14,7 @@ const days = (iso) => Math.round((Date.parse(iso) - Date.parse(state.today)) / D
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const FILTER_KEY = "subscription-planer-filter";
 let filter = null;
+let revenueFilter = null;
 const customerFilter = { text: "", idle: false };
 let filtersOpen = false;
 let state;
@@ -91,7 +92,8 @@ async function reload() {
     c.label = c.name || username || c.email || c.phone || "Ohne Namen";
   }
   state.customers.sort((a, b) => a.label.localeCompare(b.label, "de"));
-  filter = { ...restoreFilter(filter ?? loadFilter(), state.plans.map((p) => p.id)), text: filter?.text ?? "", within: filter?.within ?? null };
+  filter = { ...restoreFilter(filter ?? loadFilter(), state.plans), text: filter?.text ?? "", within: filter?.within ?? null };
+  revenueFilter = { ...restoreFilter(revenueFilter, state.plans), text: revenueFilter?.text ?? "" };
   render();
 }
 
@@ -636,8 +638,8 @@ function runway() {
   );
 }
 
-function subscriptionList() {
-  const items = state.subscriptions.map((s) => {
+function subscriptionItems() {
+  return state.subscriptions.map((s) => {
     const c = customerOf(s);
     return {
       subscription: s,
@@ -657,15 +659,56 @@ function subscriptionList() {
       manager: managerOf(s)?.label,
     };
   });
+}
+
+function filterBar({ filter: f, placeholder, onchange, payments = false, extra = [] }) {
+  const select = (label, value, entries, read) =>
+    field(label, h("select", { onchange: (e) => onchange(read(e.target.value)) }, entries.map(([v, text]) => option(v, text, v === value))));
+  const tags = tagsOf(state.plans);
+  const panel = h(
+    "div",
+    { cls: "panel", id: "filter-panel" },
+    select("Laufzeit", f.status, Object.entries(STATUS), (status) => ({ status, within: null })),
+    state.plans.length > 1 && select("Abo-Art", f.plan, [["", "Alle Abo-Arten"], ...state.plans.map((p) => [String(p.id), p.name])], (plan) => ({ plan })),
+    tags.length > 0 && select("Tag", f.tag, [["", "Alle Tags"], ...tags.map((t) => [t, t])], (tag) => ({ tag })),
+    payments && select("Zahlungen", f.open ? "open" : "", [["", "Alle Zahlungen"], ["open", "Nur offene"]], (v) => ({ open: v === "open" })),
+    extra.map(([label, key, entries]) => select(label, f[key], Object.entries(entries), (v) => ({ [key]: v })))
+  );
+  const toggle = h("button", { cls: "toggle", "aria-controls": "filter-panel", onclick: () => { filtersOpen = !filtersOpen; label(); } });
+  const label = () => {
+    const active = activeFilters(f, state.plans).length;
+    toggle.textContent = active ? `Filter (${active})` : "Filter";
+    toggle.setAttribute("aria-expanded", String(filtersOpen));
+    panel.hidden = !filtersOpen;
+  };
+  label();
+  const search = h("input", { type: "search", placeholder, "aria-label": "Abos durchsuchen", value: f.text, oninput: (e) => onchange({ text: e.target.value }) });
+  return { bar: h("div", { cls: "filters" }, search, toggle, panel), label };
+}
+
+function filterSummary(f, found, total, onchange) {
+  if (!isFiltered(f)) return null;
+  const apply = (changes) => {
+    onchange(changes);
+    render();
+    view.querySelector(".toggle")?.focus({ preventScroll: true });
+  };
+  const { sort, group, ...cleared } = DEFAULT_FILTER;
+  return h(
+    "div",
+    { cls: "matches" },
+    h("span", {}, `${found} von ${count(total, "Abo", "Abos")}`),
+    activeFilters(f, state.plans).map(({ label, reset }) =>
+      h("button", { cls: "chip", "aria-label": `Filter ${label} entfernen`, onclick: () => apply(reset) }, label, h("span", { "aria-hidden": "true" }, "×"))
+    ),
+    h("button", { cls: "plain", onclick: () => apply(cleared) }, "Filter zurücksetzen")
+  );
+}
+
+function subscriptionList(onchange) {
+  const items = subscriptionItems();
   const matches = filterSubscriptions(items, filter);
-  const summary =
-    isFiltered(filter) &&
-    h(
-      "p",
-      { cls: "matches" },
-      h("span", {}, `${matches.length} von ${count(items.length, "Abo", "Abos")}`),
-      h("button", { cls: "plain", onclick: () => { filter = { ...DEFAULT_FILTER, sort: filter.sort, group: filter.group }; saveFilter(); render(); } }, "Filter zurücksetzen")
-    );
+  const summary = filterSummary(filter, matches.length, items.length, onchange);
   const scale = scaleOf(items);
   if (!matches.length) return h("div", {}, summary, runway(), h("div", { cls: "empty" }, h("p", {}, "Kein Abo passt zu dieser Auswahl.")));
   const active = matches.filter((s) => !s.ended);
@@ -704,57 +747,33 @@ function subscriptionsView() {
       ),
     ];
   }
-  const list = h("div", {}, subscriptionList());
   const update = (changes) => {
     Object.assign(filter, changes);
     saveFilter();
-    list.replaceChildren(subscriptionList());
+    list.replaceChildren(subscriptionList(update));
     label();
   };
-  const toggle = h("button", {
-    cls: "toggle",
-    onclick: () => {
-      filtersOpen = !filtersOpen;
-      label();
-    },
+  const list = h("div", {}, subscriptionList(update));
+  const { bar, label } = filterBar({
+    filter,
+    placeholder: "Name, Username oder Notiz",
+    onchange: update,
+    payments: true,
+    extra: [["Gruppieren nach", "group", GROUP], ["Sortieren nach", "sort", SORT]],
   });
-  const label = () => {
-    const active = [filter.status !== "all", filter.plan, filter.open, filter.sort !== "expires", filter.group !== "term"].filter(Boolean).length;
-    toggle.textContent = active ? `Filter (${active})` : "Filter";
-    toggle.setAttribute("aria-expanded", String(filtersOpen));
-    toggle.parentElement?.classList.toggle("open", filtersOpen);
-  };
-  const choices = (key, label, entries, extra) =>
-    h(
-      "select",
-      { "aria-label": label, onchange: (e) => update({ [key]: e.target.value, ...extra }) },
-      entries.map(([value, text]) => option(value, text, value === filter[key]))
-    );
   const headline = expired || soon
     ? [expired && `${expired} abgelaufen`, soon && `${soon} ${soon === 1 ? "läuft" : "laufen"} in 30 Tagen ab`].filter(Boolean).join(", ")
     : "In den nächsten 30 Tagen läuft nichts ab";
-  const page = [
+  return [
     h(
       "div",
       { cls: "head" },
       h("div", {}, h("h1", {}, headline), h("p", { cls: "soft" }, `${count(active.length, "aktives Abo", "aktive Abos")}, ${open ? `${euro(open)} offen` : "alles bezahlt"}`)),
       h("div", { cls: "actions" }, h("button", { cls: "primary", onclick: () => newSubscription() }, "Neues Abo"), h("a", { cls: "button", href: "#import" }, "Importieren"))
     ),
-    h(
-      "div",
-      { cls: "filters" },
-      h("input", { type: "search", placeholder: "Name, Username oder Notiz", "aria-label": "Abos durchsuchen", value: filter.text, oninput: (e) => update({ text: e.target.value }) }),
-      toggle,
-      choices("status", "Laufzeit", Object.entries(STATUS), { within: null }),
-      state.plans.length > 1 && choices("plan", "Abo-Art", [["", "Alle Abo-Arten"], ...state.plans.map((p) => [String(p.id), p.name])]),
-      h("label", { cls: "sort" }, "Gruppieren nach", choices("group", "Gruppieren nach", Object.entries(GROUP))),
-      h("label", { cls: "sort" }, "Sortieren nach", choices("sort", "Sortieren nach", Object.entries(SORT))),
-      h("label", { cls: "check" }, h("input", { type: "checkbox", checked: filter.open, onchange: (e) => update({ open: e.target.checked }) }), "Nur offene Zahlungen")
-    ),
+    bar,
     list,
   ];
-  label();
-  return page;
 }
 
 function customerTable() {
@@ -812,12 +831,12 @@ function customersView() {
   ];
 }
 
-function forecastSection() {
-  const months = forecast(state.subscriptions, state.today);
+function forecastSection(subscriptions) {
+  const months = forecast(subscriptions, state.today);
   const total = months.reduce((t, m) => t + m.cents, 0);
   if (!total) return null;
   const max = Math.max(...months.map((m) => m.cents));
-  const expired = state.subscriptions.filter((s) => !s.ended && days(s.expires_on) < 0).length;
+  const expired = subscriptions.filter((s) => !s.ended && days(s.expires_on) < 0).length;
   const label = (month) => new Date(`${month}-01T00:00`).toLocaleDateString("de-DE", { month: "long", year: "numeric" });
   return [
     h("h2", {}, "Voraussichtlich, wenn alle verlängern"),
@@ -855,10 +874,28 @@ function forecastSection() {
 }
 
 function revenueView() {
-  const paid = state.periods.filter((p) => p.paid && p.paid_on);
-  const undated = state.periods.filter((p) => p.paid && !p.paid_on);
+  const update = (changes) => {
+    Object.assign(revenueFilter, changes);
+    const next = revenueParts(update);
+    head.replaceChildren(next.head);
+    body.replaceChildren(...next.body);
+    label();
+  };
+  const parts = revenueParts(update);
+  const head = h("div", {}, parts.head);
+  const body = h("div", {}, parts.body);
+  const { bar, label } = filterBar({ filter: revenueFilter, placeholder: "Name, Username oder Notiz", onchange: update });
+  return [head, state.subscriptions.length > 0 && bar, body];
+}
+
+function revenueParts(onchange) {
+  const matches = filterSubscriptions(subscriptionItems(), revenueFilter).map((i) => i.subscription);
+  const ids = new Set(matches.map((s) => s.id));
+  const periods = state.periods.filter((p) => ids.has(p.subscription_id));
+  const paid = periods.filter((p) => p.paid && p.paid_on);
+  const undated = periods.filter((p) => p.paid && !p.paid_on);
   const current = state.today.slice(0, 4);
-  const years = [...new Set([current, ...paid.map((p) => p.paid_on.slice(0, 4))])].sort().reverse();
+  const years = [...new Set([current, ...state.periods.filter((p) => p.paid && p.paid_on).map((p) => p.paid_on.slice(0, 4))])].sort().reverse();
   const year = years.includes(revenueYear) ? revenueYear : current;
   const sum = (prefix) => paid.filter((p) => p.paid_on.startsWith(prefix)).reduce((t, p) => t + p.amount_cents, 0);
   const months = Array.from({ length: 12 }, (_, i) => ({
@@ -866,14 +903,17 @@ function revenueView() {
     cents: sum(`${year}-${String(i + 1).padStart(2, "0")}`),
   }));
   const max = Math.max(1, ...months.map((m) => m.cents));
-  const open = state.periods.filter((p) => !p.paid).reduce((t, p) => t + p.amount_cents, 0);
-  return [
-    h(
-      "div",
-      { cls: "head" },
-      h("div", {}, h("h1", {}, `${euro(sum(year))} im Jahr ${year}`), h("p", { cls: "soft" }, `Gezählt wird das Datum der Zahlung. ${open ? `${euro(open)} sind noch offen.` : "Es ist nichts offen."}`)),
-      years.length > 1 && field("Jahr", h("select", { onchange: (e) => { revenueYear = e.target.value; render(); } }, years.map((y) => option(y, y, y === year))))
-    ),
+  const open = periods.filter((p) => !p.paid).reduce((t, p) => t + p.amount_cents, 0);
+  const head = h(
+    "div",
+    { cls: "head" },
+    h("div", {}, h("h1", {}, `${euro(sum(year))} im Jahr ${year}`), h("p", { cls: "soft" }, `Gezählt wird das Datum der Zahlung. ${open ? `${euro(open)} sind noch offen.` : "Es ist nichts offen."}`)),
+    years.length > 1 && field("Jahr", h("select", { onchange: (e) => { revenueYear = e.target.value; render(); } }, years.map((y) => option(y, y, y === year))))
+  );
+  const summary = filterSummary(revenueFilter, matches.length, state.subscriptions.length, onchange);
+  if (summary && !matches.length) return { head, body: [summary, h("div", { cls: "empty" }, h("p", {}, "Kein Abo passt zu dieser Auswahl."))] };
+  const body = [
+    summary,
     undated.length > 0 && h("p", {}, `${count(undated.length, "importierter Zeitraum ist", "importierte Zeiträume sind")} bezahlt, aber ohne Zahlungsdatum. Diese ${euro(undated.reduce((t, p) => t + p.amount_cents, 0))} zählen hier nicht mit.`),
     h(
       "div",
@@ -886,12 +926,13 @@ function revenueView() {
         h("tfoot", {}, h("tr", {}, h("td", {}, "Gesamt"), h("td"), h("td", { cls: "num" }, euro(sum(year)))))
       )
     ),
-    forecastSection(),
+    forecastSection(matches),
     years.length > 1 && [
       h("h2", {}, "Alle Jahre"),
       h("div", { cls: "table" }, h("table", {}, h("tbody", {}, years.map((y) => h("tr", {}, h("td", {}, y), h("td", { cls: "num" }, euro(sum(y))))))))
     ],
   ];
+  return { head, body: body.flat(3).filter(Boolean) };
 }
 
 function settingsView() {
