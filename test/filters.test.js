@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_FILTER, filterCustomers, filterSubscriptions, groupSubscriptions, isFiltered, restoreFilter, scaleOf, toneOf } from "../public/filters.js";
+import { DEFAULT_FILTER, activeFilters, filterCustomers, filterSubscriptions, groupSubscriptions, isFiltered, restoreFilter, scaleOf, tagsOf, toneOf } from "../public/filters.js";
 
 const base = { username: "", email: "", phone: "", plan: "Jahresabo", planId: 1, open: false, ended: 0 };
 const items = [
@@ -34,6 +34,20 @@ test("expiry within a number of days leaves out expired and ended subscriptions"
   assert.equal(restoreFilter({ within: 30 }, []).within, null);
 });
 
+test("tags are collected once and filter by the whole tag", () => {
+  assert.deepEqual(tagsOf([{ tags: "HD, familie" }, { tags: "4K, Familie" }, { tags: "" }]), ["4K", "familie", "HD"]);
+  assert.deepEqual(names({ tag: "familie" }), ["Änne"]);
+  assert.deepEqual(names({ tag: "Fam" }), []);
+  assert.deepEqual(names({ tag: "4K", plan: "1" }), []);
+});
+
+test("every active filter is listed with the change that clears it", () => {
+  const f = { ...DEFAULT_FILTER, status: "week", within: 0, plan: "2", tag: "4K", open: true };
+  const active = activeFilters(f, [{ id: 2, name: "Premium" }]);
+  assert.deepEqual(active.map((a) => a.label), ["Läuft in 7 Tagen ab", "Läuft heute ab", "Premium", "Tag: 4K", "Offene Zahlungen"]);
+  assert.deepEqual(Object.assign({}, f, ...active.map((a) => a.reset)), DEFAULT_FILTER);
+});
+
 test("sorting", () => {
   assert.deepEqual(names({}), ["Ole", "Änne", "Zoe", "Max", "Ida"]);
   assert.deepEqual(names({ sort: "name" }), ["Änne", "Ida", "Max", "Ole", "Zoe"]);
@@ -53,8 +67,8 @@ test("customers are found by username and by missing active subscriptions", () =
 });
 
 test("saved filters are checked before use", () => {
-  assert.deepEqual(restoreFilter({ plan: "9", status: "constructor", sort: "x", group: "toString", text: "alt" }, [1]), DEFAULT_FILTER);
-  assert.deepEqual(restoreFilter({ plan: "1", status: "week", sort: "name", open: true }, [1]), { text: "", plan: "1", status: "week", within: null, sort: "name", group: "term", open: true });
+  assert.deepEqual(restoreFilter({ plan: "9", status: "constructor", sort: "x", group: "toString", text: "alt", tag: "weg" }, [{ id: 1, tags: "4K" }]), DEFAULT_FILTER);
+  assert.deepEqual(restoreFilter({ plan: "1", status: "week", sort: "name", open: true, tag: "4k" }, [{ id: 1, tags: "4K" }]), { text: "", plan: "1", tag: "4K", status: "week", within: null, sort: "name", group: "term", open: true });
   assert.deepEqual(restoreFilter(null, []), DEFAULT_FILTER);
 });
 
