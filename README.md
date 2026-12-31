@@ -108,6 +108,7 @@ All settings are environment variables, see [`.env.example`](.env.example).
 
 - Every term has its own amount and payment status.
 - A forecast shows the expected revenue of twelve months if every active subscription is renewed at its current price.
+  Renewals already made stay in the month in which the subscription was due.
 - Revenue is counted by payment date, per month and year. Imported terms marked as paid have no payment date and are
   listed separately.
 - Revenue and forecast can be searched and filtered by term, type and tag of the subscription. This choice is not saved.
