@@ -831,8 +831,8 @@ function customersView() {
   ];
 }
 
-function forecastSection(subscriptions) {
-  const months = forecast(subscriptions, state.today);
+function forecastSection(subscriptions, periods) {
+  const months = forecast(subscriptions, periods, state.today);
   const total = months.reduce((t, m) => t + m.cents, 0);
   if (!total) return null;
   const max = Math.max(...months.map((m) => m.cents));
@@ -844,7 +844,7 @@ function forecastSection(subscriptions) {
     h(
       "p",
       { cls: "soft" },
-      `Jedes Abo zählt mit seinem jetzigen Preis in dem Monat, in dem es abläuft, kürzere Laufzeiten mehrfach. ${expired ? `${count(expired, "abgelaufenes Abo steht", "abgelaufene Abos stehen")} im laufenden Monat. ` : ""}Beendete Abos und offene Zahlungen sind nicht enthalten.`
+      `Jedes Abo zählt mit seinem jetzigen Preis in dem Monat, in dem es abläuft, kürzere Laufzeiten mehrfach. ${expired ? `${count(expired, "abgelaufenes Abo steht", "abgelaufene Abos stehen")} im laufenden Monat. ` : ""}Schon verlängerte Abos bleiben mit dem Betrag der Verlängerung enthalten, auch wenn er noch offen ist. Beendete Abos und die erste Zahlung neuer Abos sind nicht enthalten.`
     ),
     h(
       "div",
@@ -926,7 +926,7 @@ function revenueParts(onchange) {
         h("tfoot", {}, h("tr", {}, h("td", {}, "Gesamt"), h("td"), h("td", { cls: "num" }, euro(sum(year)))))
       )
     ),
-    forecastSection(matches),
+    forecastSection(matches, periods),
     years.length > 1 && [
       h("h2", {}, "Alle Jahre"),
       h("div", { cls: "table" }, h("table", {}, h("tbody", {}, years.map((y) => h("tr", {}, h("td", {}, y), h("td", { cls: "num" }, euro(sum(y))))))))
